@@ -1,0 +1,515 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Board, GeneratedFruit, LLMConfig, Phase } from '../types';
+import { 
+  suggestNextFocuses 
+} from '../services/llm';
+
+interface UseGenerationProps {
+  board: Board;
+  llmConfig: LLMConfig;
+  onUpdateBoard: (updated: Board) => void;
+}
+
+interface UseGenerationReturn {
+  isGenerating: boolean;
+  regeneratingFruitId: string | null;
+  isSuggesting: boolean;
+  suggestedFocuses: string[];
+  showSuggestions: boolean;
+  startInitialGeneration: (goal: string) => void;
+  startNextPhase: (extraGuidance?: string) => void;
+  regenerateFruit: (phaseId: string, fruitId: string) => void;
+  retryGeneration: (phaseId: string) => void;
+  handleSuggestNextFocus: () => void;
+  addSuggestedFocus: (focus: string) => void;
+  closeSuggestions: () => void;
+}
+
+export function useGeneration({ 
+  board, 
+  llmConfig, 
+  onUpdateBoard 
+}: UseGenerationProps): UseGenerationReturn {
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [regeneratingFruitId, setRegeneratingFruitId] = useState<string | null>(null);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [suggestedFocuses, setSuggestedFocuses] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
+  // Always use latest board for updates (prevents stale closures after async operations and refreshes)
+  const boardRef = useRef(board);
+  useEffect(() => {
+    boardRef.current = board;
+  }, [board]);
+
+  // Latest versions of mutating functions for use inside intervals / async callbacks
+  const updatePhaseRef = useRef<((phaseId: string, updates: Partial<Phase>) => void) | null>(null);
+  const setIsGeneratingRef = useRef<((v: boolean) => void) | null>(null);
+  const setRegeneratingFruitIdRef = useRef<((v: string | null) => void) | null>(null);
+
+  // Track active poll intervals by phaseId so we can resume after page close/reopen.
+  const pollersRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
+  // For per-fruit alternative regeneration jobs
+  const fruitRegenPollersRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
+
+  function clearPoller(phaseId: string) {
+    const existing = pollersRef.current.get(phaseId);
+    if (existing) {
+      clearInterval(existing);
+      pollersRef.current.delete(phaseId);
+    }
+  }
+
+  function clearFruitRegenPoller(fruitId: string) {
+    const existing = fruitRegenPollersRef.current.get(fruitId);
+    if (existing) {
+      clearInterval(existing);
+      fruitRegenPollersRef.current.delete(fruitId);
+    }
+  }
+
+  function startPollingJob(phaseId: string, jobId: string) {
+    clearPoller(phaseId);
+
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/generations/${jobId}`);
+        if (!res.ok) return;
+
+        const data = await res.json();
+
+        if (data.status === 'completed' && Array.isArray(data.fruits)) {
+          clearPoller(phaseId);
+          updatePhaseRef.current?.(phaseId, {
+            fruits: data.fruits.map((gf: GeneratedFruit, i: number) => ({
+              id: `${phaseId}-f-${i}`,
+              title: gf.title,
+              context: gf.context || '',
+              status: 'normal',
+            })),
+            isPending: false,
+            jobId: undefined,
+            generationError: undefined,
+          });
+          setIsGeneratingRef.current?.(false);
+        } else if (data.status === 'failed') {
+          clearPoller(phaseId);
+          updatePhaseRef.current?.(phaseId, {
+            isPending: true,
+            generationError: data.error || 'Generation failed',
+            jobId: undefined,
+          });
+          setIsGeneratingRef.current?.(false);
+        }
+        // still pending -> keep polling
+      } catch {
+        // transient network error, keep polling
+      }
+    };
+
+    // Check immediately (important after refresh so we don't wait 2s)
+    tick();
+
+    const interval = setInterval(tick, 2200);
+    pollersRef.current.set(phaseId, interval);
+  }
+
+  function startFruitRegenPolling(phaseId: string, fruitId: string, jobId: string) {
+    clearFruitRegenPoller(fruitId);
+
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/generations/${jobId}`);
+        if (!res.ok) return;
+
+        const data = await res.json();
+
+        if (data.status === 'completed' && data.alternative) {
+          clearFruitRegenPoller(fruitId);
+          const currentPhase = boardRef.current.phases.find(p => p.id === phaseId);
+          if (currentPhase) {
+            updatePhaseRef.current?.(phaseId, {
+              fruits: currentPhase.fruits.map((f: any) =>
+                f.id === fruitId
+                  ? {
+                      ...f,
+                      title: data.alternative.title,
+                      context: data.alternative.context || '',
+                      regenJobId: undefined,
+                    }
+                  : f
+              ),
+            });
+          }
+          setIsGeneratingRef.current?.(false);
+          setRegeneratingFruitIdRef.current?.(null);
+        } else if (data.status === 'failed') {
+          clearFruitRegenPoller(fruitId);
+          const currentPhase = boardRef.current.phases.find(p => p.id === phaseId);
+          if (currentPhase) {
+            updatePhaseRef.current?.(phaseId, {
+              fruits: currentPhase.fruits.map((f: any) =>
+                f.id === fruitId ? { ...f, regenJobId: undefined } : f
+              ),
+            });
+          }
+          setIsGeneratingRef.current?.(false);
+          setRegeneratingFruitIdRef.current?.(null);
+        }
+      } catch {
+        /* keep polling */
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 2200);
+    fruitRegenPollersRef.current.set(fruitId, interval);
+  }
+
+  const updatePhase = useCallback((phaseId: string, updates: Partial<Phase>) => {
+    const current = boardRef.current;
+    const updatedPhases = current.phases.map(p => 
+      p.id === phaseId ? { ...p, ...updates } : p
+    );
+    onUpdateBoard({ ...current, phases: updatedPhases });
+  }, [onUpdateBoard]);
+
+  // Keep the latest implementations in refs for callbacks that outlive renders (pollers)
+  useEffect(() => {
+    updatePhaseRef.current = updatePhase;
+  }, [updatePhase]);
+
+  useEffect(() => {
+    setIsGeneratingRef.current = setIsGenerating;
+  }, [setIsGenerating]);
+
+  useEffect(() => {
+    setRegeneratingFruitIdRef.current = setRegeneratingFruitId;
+  }, [setRegeneratingFruitId]);
+
+  // Shared helper for kicking off any *phase-level* background generation job
+  // (initial, next phase, or retry). All long-running fruit generation for
+  // phases goes through the companion server so it can survive tab close.
+  // Callers are responsible for:
+  // - creating the pending phase entry (when needed)
+  // - setting isGenerating true
+  // - building the correct params shape
+  // - pre-clearing state on retry
+  // The helper only does the POST + wiring jobId + starting the poller (or error path).
+  const startPhaseGenerationJob = useCallback(async (phaseId: string, jobParams: Record<string, any>) => {
+    try {
+      const res = await fetch('/api/generations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ llmConfig, params: jobParams }),
+      });
+
+      if (!res.ok) throw new Error('Failed to start generation');
+
+      const { jobId } = await res.json();
+      updatePhase(phaseId, { jobId });
+      startPollingJob(phaseId, jobId);
+      // On success we intentionally do *not* clear isGenerating here.
+      // The poller tick (startPollingJob) does that when it sees 'completed'.
+    } catch (e: any) {
+      updatePhase(phaseId, {
+        isPending: true,
+        generationError: e.message || 'Failed to contact generation server',
+      });
+      setIsGenerating(false);
+    }
+  }, [llmConfig, updatePhase, setIsGenerating]);
+
+  const startInitialGeneration = useCallback(async (goal: string) => {
+    if (board.phases.length > 0) return;
+
+    // This (the very first prompt after creating a board) goes through the exact
+    // same server background job mechanism as "Next Phase":
+    // - POST /api/generations (server starts runJob in the background)
+    // - persist jobId + isPending on the Phase
+    // - startPollingJob (or resume on reload)
+    // This is what lets generation survive closing the tab.
+
+    const phaseId = `phase-${Date.now()}`;
+
+    // Build a *single* board update containing both the new pending phase and
+    // (if needed) the objective. Doing two separate onUpdateBoard calls can
+    // cause the second one (built from a stale snapshot) to clobber the pending
+    // phase added by the first.
+    const current = boardRef.current;
+    const pendingPhase: Phase = {
+      id: phaseId,
+      fruits: [],
+      isPending: true,
+    };
+    const shouldSetObjective = !current.objective;
+    onUpdateBoard({
+      ...current,
+      phases: [...current.phases, pendingPhase],
+      ...(shouldSetObjective ? { objective: goal } : {}),
+    });
+
+    setIsGenerating(true);
+
+    await startPhaseGenerationJob(phaseId, {
+      goal,
+      more: [],
+      exclude: [],
+      normal: [],
+      extraGuidance: goal,
+      focuses: board.focuses || [],
+      count: 10,
+    });
+  }, [board, onUpdateBoard, startPhaseGenerationJob]);
+
+  const startNextPhase = useCallback(async (extraGuidance = '') => {
+    const trimmedExtra = extraGuidance.trim();
+    const currentFocuses = board.focuses || [];
+    let newFocuses = [...currentFocuses];
+
+    // Build base for a *single* update that includes both any new focus and the
+    // pending phase. Separate onUpdateBoard calls risk one clobbering the other
+    // due to stale snapshots at call time.
+    let baseForUpdate = boardRef.current;
+    if (trimmedExtra && !currentFocuses.includes(trimmedExtra)) {
+      newFocuses = [...currentFocuses, trimmedExtra];
+      baseForUpdate = { ...baseForUpdate, focuses: newFocuses };
+    }
+
+    const phaseId = `phase-${Date.now()}`;
+    const pendingPhase: Phase = {
+      id: phaseId,
+      fruits: [],
+      isPending: true,
+    };
+    onUpdateBoard({
+      ...baseForUpdate,
+      phases: [...baseForUpdate.phases, pendingPhase],
+    });
+
+    setIsGenerating(true);
+
+    // Collect current selections (more/exclude/normal)
+    const more: string[] = [];
+    const exclude: string[] = [];
+    const normal: string[] = [];
+
+    board.phases.forEach((phase) => {
+      phase.fruits.forEach((f) => {
+        const label = `${f.title}${f.context ? ' — ' + f.context : ''}`;
+        if (f.status === 'more') more.push(label);
+        else if (f.status === 'exclude') exclude.push(label);
+        else normal.push(label);
+      });
+    });
+
+    await startPhaseGenerationJob(phaseId, {
+      goal: board.objective,
+      more,
+      exclude,
+      normal,
+      extraGuidance: trimmedExtra || undefined,
+      focuses: newFocuses,
+      count: 10,
+    });
+  }, [board, onUpdateBoard, startPhaseGenerationJob]);
+
+  const regenerateFruit = useCallback(async (phaseId: string, fruitId: string) => {
+    const phase = board.phases.find(p => p.id === phaseId);
+    if (!phase) return;
+
+    const currentFruit = phase.fruits.find(f => f.id === fruitId);
+    if (!currentFruit) return;
+
+    setRegeneratingFruitId(fruitId);
+
+    const more = phase.fruits.filter((f: any) => f.status === 'more').map((f: any) => f.title);
+    const exclude = phase.fruits.filter((f: any) => f.status === 'exclude').map((f: any) => f.title);
+
+    try {
+      const res = await fetch('/api/generations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          llmConfig,
+          task: 'fruit-alternative',
+          params: {
+            goal: board.objective,
+            focuses: board.focuses || [],
+            lastPhaseFruits: phase.fruits,
+            currentFruit: { title: currentFruit.title, context: currentFruit.context },
+            more,
+            exclude,
+          },
+        }),
+      });
+
+      if (!res.ok) throw new Error('Failed to start alternative generation');
+
+      const { jobId } = await res.json();
+
+      // Persist regen job on the fruit so refresh can recover
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((p: any) => {
+        if (p.id !== phaseId) return p;
+        return {
+          ...p,
+          fruits: p.fruits.map((f: any) =>
+            f.id === fruitId ? { ...f, regenJobId: jobId } : f
+          ),
+        };
+      });
+      onUpdateBoard({ ...current, phases: updatedPhases });
+
+      startFruitRegenPolling(phaseId, fruitId, jobId);
+    } catch (e: any) {
+      console.error('Regenerate failed', e);
+      setRegeneratingFruitId(null);
+      // clear any attached job id
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((p: any) => {
+        if (p.id !== phaseId) return p;
+        return {
+          ...p,
+          fruits: p.fruits.map((f: any) =>
+            f.id === fruitId ? { ...f, regenJobId: undefined } : f
+          ),
+        };
+      });
+      onUpdateBoard({ ...current, phases: updatedPhases });
+    }
+  }, [board, llmConfig, onUpdateBoard]);
+
+  const retryGeneration = useCallback(async (phaseId: string) => {
+    const phaseIndex = board.phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+
+    const isInitial = phaseIndex === 0 && board.phases.length === 1;
+
+    // Clear previous error/job and mark pending again
+    clearPoller(phaseId);
+    updatePhase(phaseId, {
+      generationError: undefined,
+      isPending: true,
+      jobId: undefined,
+    });
+
+    setIsGenerating(true);
+
+    // Collect context from phases before this one
+    const more: string[] = [];
+    const exclude: string[] = [];
+    const normal: string[] = [];
+
+    board.phases.slice(0, phaseIndex).forEach((p) => {
+      p.fruits.forEach((f) => {
+        const label = `${f.title}${f.context ? ' — ' + f.context : ''}`;
+        if (f.status === 'more') more.push(label);
+        else if (f.status === 'exclude') exclude.push(label);
+        else normal.push(label);
+      });
+    });
+
+    const params = isInitial
+      ? {
+          goal: board.objective,
+          more: [],
+          exclude: [],
+          normal: [],
+          extraGuidance: board.objective,
+          focuses: board.focuses || [],
+          count: 10,
+        }
+      : {
+          goal: board.objective,
+          more,
+          exclude,
+          normal,
+          extraGuidance: undefined,
+          focuses: board.focuses || [],
+          count: 10,
+        };
+
+    await startPhaseGenerationJob(phaseId, params);
+  }, [board, updatePhase, startPhaseGenerationJob]);
+
+  const handleSuggestNextFocus = useCallback(async () => {
+    setIsSuggesting(true);
+    setShowSuggestions(true);
+    try {
+      const suggestions = await suggestNextFocuses(llmConfig, board);
+      setSuggestedFocuses(suggestions);
+    } catch {
+      setSuggestedFocuses([
+        'Explore practical next steps',
+        'Focus on feasibility',
+        'Consider long-term impact',
+      ]);
+    } finally {
+      setIsSuggesting(false);
+    }
+  }, [llmConfig, board]);
+
+  const addSuggestedFocus = useCallback((focus: string) => {
+    const current = board.focuses || [];
+    if (!current.includes(focus)) {
+      onUpdateBoard({ ...board, focuses: [...current, focus] });
+    }
+  }, [board, onUpdateBoard]);
+
+  const closeSuggestions = useCallback(() => {
+    setShowSuggestions(false);
+  }, []);
+
+  // Resume pollers for any phases that have a server jobId.
+  // This is what makes "close the tab, generation continues on server, come back later" work.
+  useEffect(() => {
+    let resumedAny = false;
+    board.phases.forEach((phase) => {
+      if (phase.jobId && phase.isPending && !pollersRef.current.has(phase.id)) {
+        if (!phase.generationError) {
+          startPollingJob(phase.id, phase.jobId);
+          resumedAny = true;
+        }
+      }
+    });
+    if (resumedAny) {
+      setIsGenerating(true);
+    }
+
+    // Also resume any pending fruit alternative generations
+    board.phases.forEach((phase) => {
+      phase.fruits.forEach((fruit: any) => {
+        if (fruit.regenJobId && !fruitRegenPollersRef.current.has(fruit.id)) {
+          startFruitRegenPolling(phase.id, fruit.id, fruit.regenJobId);
+          setRegeneratingFruitId(fruit.id);
+        }
+      });
+    });
+  }, [board.id, board.phases.length]); // phases.length is stable enough + guard inside prevents dupes
+
+  // Cleanup all pollers when the hook unmounts (e.g. navigating away from board)
+  useEffect(() => {
+    return () => {
+      pollersRef.current.forEach((interval) => clearInterval(interval));
+      pollersRef.current.clear();
+      fruitRegenPollersRef.current.forEach((interval) => clearInterval(interval));
+      fruitRegenPollersRef.current.clear();
+    };
+  }, []);
+
+  return {
+    isGenerating,
+    regeneratingFruitId,
+    isSuggesting,
+    suggestedFocuses,
+    showSuggestions,
+    startInitialGeneration: startInitialGeneration,
+    startNextPhase,
+    regenerateFruit,
+    retryGeneration,
+    handleSuggestNextFocus,
+    addSuggestedFocus,
+    closeSuggestions,
+  };
+}
