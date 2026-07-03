@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { Board, FruitStatus, LLMConfig } from "../types";
+import type { Board, FruitStatus, GeneratedFruit, LLMConfig } from "../types";
+import { isGenerationJob } from "../types";
+import { getErrorMessage } from "../lib/errors";
+import { normalizePhaseFruits } from "../lib/fruit";
 import { PhaseColumn } from "./PhaseColumn";
 import { PromptBar } from "./PromptBar";
 import { PanZoom } from "./PanZoom";
@@ -7,10 +10,7 @@ import { generateFinalReport, estimateContextTokens } from "../services/llm";
 import { FinalReportModal } from "./FinalReportModal";
 import { Spinner } from "./Spinner";
 import { useGeneration } from "../hooks/useGeneration";
-import {
-  useBoardActions,
-  normalizePhaseFruits,
-} from "../hooks/useBoardActions";
+import { useBoardActions } from "../hooks/useBoardActions";
 
 const PhaseArrow = () => (
   <svg
@@ -55,6 +55,9 @@ export function BoardView({
   const [generatingPhaseId, setGeneratingPhaseId] = useState<string | null>(
     null,
   );
+  const [expandElapsedMs, setExpandElapsedMs] = useState<
+    Record<string, number>
+  >({});
 
   // Retry support for LLM operations
   const [retryAction, setRetryAction] = useState<
@@ -94,6 +97,15 @@ export function BoardView({
     }
   }
 
+  function clearExpandElapsed(phaseId: string) {
+    setExpandElapsedMs((prev) => {
+      if (!(phaseId in prev)) return prev;
+      const next = { ...prev };
+      delete next[phaseId];
+      return next;
+    });
+  }
+
   function startExpandPolling(phaseId: string, jobId: string) {
     clearExpandPoller();
 
@@ -102,7 +114,8 @@ export function BoardView({
         const res = await fetch(`/api/generations/${jobId}`);
         if (!res.ok) return;
 
-        const data = await res.json();
+        const data: unknown = await res.json();
+        if (!isGenerationJob(data)) return;
 
         // Completion detection for expand:
         // The *server* decides when expand is finished.
@@ -113,12 +126,13 @@ export function BoardView({
         // have ZERO effect on this state machine or the skeleton.
         if (data.status === "completed" && Array.isArray(data.fruits)) {
           clearExpandPoller();
+          clearExpandElapsed(phaseId);
           // Append + clear expandJobId in a *single* update using boardRef.current.
           // This follows the same latest-board pattern as the phase pollers
           // (updatePhase in useGeneration) and prevents stale board snapshots
           // from boardActions (which close over `board` from render time).
           const current = boardRef.current;
-          const newFruits = data.fruits.map((gf: any, i: number) => ({
+          const newFruits = data.fruits.map((gf: GeneratedFruit, i: number) => ({
             id: `${phaseId}-f-${Date.now()}-${i}`,
             title: gf.title,
             context: gf.context || "",
@@ -132,6 +146,7 @@ export function BoardView({
                     ...p,
                     fruits: [...p.fruits, ...newFruits],
                     expandJobId: undefined,
+                    expandDurationMs: data.durationMs,
                   }
                 : p,
             ),
@@ -139,6 +154,7 @@ export function BoardView({
           setGeneratingPhaseId(null);
         } else if (data.status === "failed") {
           clearExpandPoller();
+          clearExpandElapsed(phaseId);
           setError(data.error || "Expand failed");
           const current = boardRef.current;
           onUpdateBoard({
@@ -148,8 +164,12 @@ export function BoardView({
             ),
           });
           setGeneratingPhaseId(null);
+        } else if (data.status === "pending" && data.elapsedMs != null) {
+          setExpandElapsedMs((prev) => ({
+            ...prev,
+            [phaseId]: data.elapsedMs!,
+          }));
         }
-        // still pending -> keep polling
       } catch {
         /* keep polling (transient proxy/network hiccup is ok) */
       }
@@ -158,7 +178,7 @@ export function BoardView({
     // immediate tick (so on reload if job already done, we apply quickly)
     tick();
 
-    const interval = setInterval(tick, 2000);
+    const interval = setInterval(tick, 2200);
     expandPollerRef.current = interval;
   }
 
@@ -257,8 +277,8 @@ export function BoardView({
       // Start background polling (non-blocking, so refresh can resume)
       startExpandPolling(targetPhase.id, jobId);
       setError(null);
-    } catch (e: any) {
-      setError(e.message || "Expand failed");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e) || "Expand failed");
       setRetryAction("expand");
       setGeneratingPhaseId(null);
     }
@@ -275,8 +295,8 @@ export function BoardView({
       setFinalReport(report);
       setError(null);
       setRetryAction(null);
-    } catch (e: any) {
-      const msg = e.message || "Failed to generate final report";
+    } catch (e: unknown) {
+      const msg = getErrorMessage(e) || "Failed to generate final report";
       setError(msg);
       setRetryAction("finalize");
     } finally {
@@ -630,6 +650,15 @@ export function BoardView({
                         : undefined
                     }
                     onRetry={() => generation.retryGeneration(phase.id)}
+                    onStop={
+                      phase.isPending && phase.jobId
+                        ? () => generation.stopGeneration(phase.id)
+                        : undefined
+                    }
+                    elapsedMs={
+                      generation.jobElapsedMs[phase.id] ??
+                      expandElapsedMs[phase.id]
+                    }
                     isAnyGenerating={
                       generation.isGenerating || isExpandGenerating
                     }

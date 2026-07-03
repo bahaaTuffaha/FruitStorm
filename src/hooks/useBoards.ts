@@ -1,20 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Board } from '../types';
+import type { Board, Phase } from '../types';
 
 const STORAGE_KEY = 'brainstorm-boards-v1';
+
+function migrateStoredBoard(raw: unknown): Board | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+
+  if (typeof record.id !== 'string' || !Array.isArray(record.phases)) {
+    return null;
+  }
+
+  return {
+    id: record.id,
+    title: typeof record.title === 'string' ? record.title : 'Untitled Board',
+    objective: typeof record.objective === 'string' ? record.objective : '',
+    focuses: Array.isArray(record.focuses)
+      ? record.focuses.filter((f): f is string => typeof f === 'string')
+      : [],
+    phases: record.phases as Phase[],
+    createdAt: typeof record.createdAt === 'number' ? record.createdAt : Date.now(),
+  };
+}
 
 function loadBoards(): Board[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
 
-    // Migrate old boards that didn't have focuses
-    return parsed.map((b: any) => ({
-      ...b,
-      focuses: Array.isArray(b.focuses) ? b.focuses : [],
-    }));
+    return parsed
+      .map(migrateStoredBoard)
+      .filter((b): b is Board => b !== null);
   } catch {
     return [];
   }

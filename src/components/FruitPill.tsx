@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Fruit, FruitStatus } from '../types';
+import { fruitDisplayTitle } from '../lib/fruit';
 import { Spinner } from './Spinner';
 
 interface FruitPillProps {
@@ -22,7 +23,7 @@ export function FruitPill({
   isRegenerating = false
 }: FruitPillProps) {
   const [isEditing, setIsEditing] = useState(false);
-  const [editTitle, setEditTitle] = useState(fruit.title || (fruit as any).text || '');
+  const [editTitle, setEditTitle] = useState(fruitDisplayTitle(fruit, ''));
   const [editContext, setEditContext] = useState(fruit.context || '');
 
   const cycleStatus = () => {
@@ -45,12 +46,12 @@ export function FruitPill({
   };
 
   const cancelEdit = () => {
-    setEditTitle(fruit.title || (fruit as any).text || '');
+    setEditTitle(fruitDisplayTitle(fruit, ''));
     setEditContext(fruit.context || '');
     setIsEditing(false);
   };
 
-  const title = fruit.title || (fruit as any).text || 'Untitled idea';
+  const title = fruitDisplayTitle(fruit);
   const context = fruit.context || '';
 
   if (isEditing) {

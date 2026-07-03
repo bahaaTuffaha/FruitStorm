@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Phase, FruitStatus, Fruit } from "../types";
+import { getPhaseTimingLabel } from "../lib/phaseTiming";
 import { FruitPill } from "./FruitPill";
 import { Spinner } from "./Spinner";
 
@@ -22,6 +23,8 @@ interface PhaseColumnProps {
   onMoveToLastPhase?: (fruitId: string) => void;
   regeneratingFruitId?: string | null;
   onRetry?: () => void;
+  onStop?: () => void;
+  elapsedMs?: number;
   isAnyGenerating?: boolean;
 }
 
@@ -44,6 +47,8 @@ export function PhaseColumn({
   onMoveToLastPhase,
   regeneratingFruitId,
   onRetry,
+  onStop,
+  elapsedMs,
   isAnyGenerating = false,
 }: PhaseColumnProps) {
   const moreCount = phase.fruits.filter((f) => f.status === "more").length;
@@ -52,6 +57,7 @@ export function PhaseColumn({
   ).length;
 
   const isPending = phase.isPending;
+  const timingLabel = getPhaseTimingLabel(phase, elapsedMs);
 
   // Drag indication state (local, non-persisted)
   const [dragOver, setDragOver] = useState<{
@@ -113,16 +119,23 @@ export function PhaseColumn({
         <div className="pending-phase">
           <div className="loading-state">
             <Spinner size={24} />
-            <p>Waiting for LLM...</p>
+            <p>Waiting for LLM…</p>
             {phase.generationError && (
               <p className="error-text">{phase.generationError}</p>
             )}
           </div>
-          {onRetry && (
-            <button type="button" className="secondary-btn" onClick={onRetry}>
-              Retry Generation
-            </button>
-          )}
+          <div className="pending-phase-actions">
+            {onStop && phase.jobId && !phase.generationError && (
+              <button type="button" className="ghost-btn danger" onClick={onStop}>
+                Stop
+              </button>
+            )}
+            {onRetry && phase.generationError && (
+              <button type="button" className="secondary-btn" onClick={onRetry}>
+                Retry Generation
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div
@@ -239,6 +252,15 @@ export function PhaseColumn({
             {isFinalizing ? "Finalizing…" : "Finalize Brainstorming"}
           </button>
         </div>
+      )}
+
+      {timingLabel && (
+        <span
+          className={`phase-timing${elapsedMs != null ? " is-live" : ""}`}
+          title="LLM generation time"
+        >
+          {timingLabel}
+        </span>
       )}
     </div>
   );

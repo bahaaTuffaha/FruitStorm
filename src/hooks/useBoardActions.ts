@@ -1,31 +1,6 @@
 import { useCallback } from "react";
-import type {
-  Board,
-  Fruit,
-  FruitStatus,
-  Phase,
-} from "../types";
-
-export function normalizePhaseFruits(phase: Phase): Phase {
-  const needsMigration = phase.fruits.some(
-    (f: any) => !f.title && (f as any).text,
-  );
-  if (!needsMigration) return phase;
-
-  return {
-    ...phase,
-    fruits: phase.fruits.map((f: any) => {
-      if (!f.title && f.text) {
-        return {
-          ...f,
-          title: f.text,
-          context: f.context || "",
-        };
-      }
-      return f;
-    }),
-  };
-}
+import type { Board, Fruit, FruitStatus } from "../types";
+import { fruitDisplayTitle } from "../lib/fruit";
 
 interface UseBoardActionsProps {
   board: Board;
@@ -46,9 +21,9 @@ export function useBoardActions({
           ...p,
           fruits: p.fruits.map((f) => {
             if (f.id !== fruitId) return f;
-            const normalized = {
+            const normalized: Fruit = {
               ...f,
-              title: f.title || (f as any).text || "Idea",
+              title: fruitDisplayTitle(f, 'Idea'),
               context: f.context || "",
               status,
             };

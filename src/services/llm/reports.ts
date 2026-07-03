@@ -1,6 +1,7 @@
 import type { LLMConfig, Board } from '../../types';
 import { DEFAULT_LLM_CONFIG } from '../../types';
 import { getClient } from './client';
+import type OpenAI from 'openai';
 import { REPORT_SYSTEM_PROMPT, FINAL_REPORT_INSTRUCTION, CONDENSED_REPORT_INSTRUCTION } from './prompts';
 import { classifyError, getFriendlyMessage } from './errors';
 
@@ -86,7 +87,11 @@ function buildFinalReportContext(board: Board): string {
   return lines.join('\n');
 }
 
-async function callForReport(client: any, model: string, userPrompt: string): Promise<string> {
+async function callForReport(
+  client: OpenAI,
+  model: string,
+  userPrompt: string
+): Promise<string> {
   const completion = await client.chat.completions.create({
     model: model || DEFAULT_LLM_CONFIG.model,
     messages: [
@@ -122,7 +127,7 @@ export async function generateFinalReport(
 
   try {
     return await callForReport(client, model, fullPrompt);
-  } catch (err: any) {
+  } catch (err: unknown) {
     const classified = classifyError(err, model);
 
     if (classified.type === 'context') {
@@ -132,7 +137,7 @@ export async function generateFinalReport(
 
         const report = await callForReport(client, model, condensedPrompt);
         return `> Note: Report generated using a condensed history because the model has limited context.\n\n` + report;
-      } catch (fallbackErr: any) {
+      } catch (fallbackErr: unknown) {
         const fbClass = classifyError(fallbackErr, model);
         throw new Error(`Context limit reached even on condensed version. ${fbClass.message}`);
       }

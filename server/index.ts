@@ -1,8 +1,15 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
-import type { LLMConfig } from '../src/types';
+import type {
+  FruitAlternativeParams,
+  GenerationJob,
+  GenerationTask,
+  LLMConfig,
+  PhaseGenerationParams,
+} from '../src/types';
 import { generateFruits, regenerateSingleFruit } from '../src/services/llm/index';
+import { getErrorMessage, isAbortError, isCancelledError } from '../src/lib/errors';
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3456;
@@ -10,68 +17,97 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3456;
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-interface GenerationJob {
-  id: string;
-  status: 'pending' | 'completed' | 'failed';
-  fruits?: Array<{ title: string; context: string }>;
-  error?: string;
-}
+type JobParams = PhaseGenerationParams | FruitAlternativeParams;
 
 // In-memory job store. Sufficient for a small local companion server.
 // Jobs survive as long as the server process is running (i.e. you didn't kill the BE).
 const jobs = new Map<string, GenerationJob>();
+const abortControllers = new Map<string, AbortController>();
+
+function isJobCancelled(jobId: string) {
+  return jobs.get(jobId)?.status === 'cancelled';
+}
+
+function jobDurationMs(job: GenerationJob): number {
+  const startedAt = job.startedAt ?? Date.now();
+  return Math.max(0, Date.now() - startedAt);
+}
+
+function patchJob(jobId: string, patch: Partial<GenerationJob>): GenerationJob {
+  const existing = jobs.get(jobId)!;
+  const startedAt = existing.startedAt ?? Date.now();
+  const durationMs = jobDurationMs(existing);
+  const next = { ...existing, ...patch, startedAt, durationMs };
+  jobs.set(jobId, next);
+  return next;
+}
+
+function serializeJob(job: GenerationJob): GenerationJob {
+  if (job.status === 'pending' && job.startedAt) {
+    return { ...job, elapsedMs: jobDurationMs(job) };
+  }
+  return job;
+}
 
 async function runJob(
   jobId: string,
   llmConfig: LLMConfig,
-  task: string,
-  params: any
+  task: GenerationTask,
+  params: JobParams
 ) {
+  const controller = new AbortController();
+  abortControllers.set(jobId, controller);
+
   try {
+    if (isJobCancelled(jobId)) return;
+
     if (task === 'fruit-alternative') {
+      const altParams = params as FruitAlternativeParams;
       const alternative = await regenerateSingleFruit(
         llmConfig,
-        params.goal,
-        params.focuses ?? [],
-        params.lastPhaseFruits ?? [],
-        params.currentFruit
+        altParams.goal,
+        altParams.focuses ?? [],
+        altParams.lastPhaseFruits ?? [],
+        altParams.currentFruit,
+        controller.signal
       );
+      if (isJobCancelled(jobId)) return;
       console.log(`[fruitstorm-server] Job ${jobId} completed (alternative)`);
-      jobs.set(jobId, {
-        id: jobId,
-        status: 'completed',
-        alternative,
-      });
+      patchJob(jobId, { status: 'completed', alternative });
     } else {
-      // 'phase' or default (includes expand)
+      const phaseParams = params as PhaseGenerationParams;
       const fruits = await generateFruits(
         llmConfig,
-        params.goal,
-        params.more ?? [],
-        params.exclude ?? [],
-        params.normal ?? [],
-        params.extraGuidance,
-        params.focuses ?? [],
-        params.count ?? 10
+        phaseParams.goal,
+        phaseParams.more ?? [],
+        phaseParams.exclude ?? [],
+        phaseParams.normal ?? [],
+        phaseParams.extraGuidance,
+        phaseParams.focuses ?? [],
+        phaseParams.count ?? 10,
+        controller.signal
       );
 
+      if (isJobCancelled(jobId)) return;
       console.log(`[fruitstorm-server] Job ${jobId} completed with ${fruits?.length || 0} fruits`);
-      jobs.set(jobId, {
-        id: jobId,
-        status: 'completed',
-        fruits,
-      });
+      patchJob(jobId, { status: 'completed', fruits });
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (controller.signal.aborted || isAbortError(err) || isCancelledError(err)) {
+      console.log(`[fruitstorm-server] Job ${jobId} cancelled`);
+      patchJob(jobId, { status: 'cancelled', error: 'Generation cancelled' });
+      return;
+    }
     console.error(`[fruitstorm-server] Job ${jobId} failed:`, err);
-    if (err?.cause) {
+    if (err instanceof Error && err.cause) {
       console.error(`[fruitstorm-server]   Root cause:`, err.cause);
     }
-    jobs.set(jobId, {
-      id: jobId,
+    patchJob(jobId, {
       status: 'failed',
-      error: err?.message || 'Generation failed',
+      error: getErrorMessage(err) || 'Generation failed',
     });
+  } finally {
+    abortControllers.delete(jobId);
   }
 }
 
@@ -83,15 +119,17 @@ app.post('/api/generations', (req, res) => {
   }
 
   const id = crypto.randomUUID();
-  jobs.set(id, { id, status: 'pending' });
+  jobs.set(id, { id, status: 'pending', startedAt: Date.now() });
 
   console.log(`[fruitstorm-server] Job ${id} started (task=${task})`);
 
   // Kick off in the background. The HTTP request ends immediately.
   // This is the key part that lets you close the browser tab.
-  runJob(id, llmConfig, task, params).catch((e) => {
+  runJob(id, llmConfig, task as GenerationTask, params).catch((e: unknown) => {
     console.error('[fruitstorm-server] Background generation crashed:', e);
-    jobs.set(id, { id, status: 'failed', error: 'Unexpected server error' });
+    if (jobs.has(id)) {
+      patchJob(id, { status: 'failed', error: 'Unexpected server error' });
+    }
   });
 
   res.status(202).json({ jobId: id });
@@ -102,7 +140,27 @@ app.get('/api/generations/:id', (req, res) => {
   if (!job) {
     return res.status(404).json({ error: 'Job not found' });
   }
-  res.json(job);
+  res.json(serializeJob(job));
+});
+
+app.delete('/api/generations/:id', (req, res) => {
+  const jobId = req.params.id;
+  const job = jobs.get(jobId);
+  if (!job) {
+    return res.status(404).json({ error: 'Job not found' });
+  }
+
+  if (job.status === 'pending') {
+    jobs.set(jobId, {
+      ...job,
+      status: 'cancelled',
+      error: 'Generation cancelled',
+    });
+    abortControllers.get(jobId)?.abort();
+    console.log(`[fruitstorm-server] Job ${jobId} cancel requested`);
+  }
+
+  res.json({ ok: true, status: jobs.get(jobId)?.status ?? 'cancelled' });
 });
 
 // Optional: simple status for health checks

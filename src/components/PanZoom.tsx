@@ -13,6 +13,17 @@ interface Transform {
   scale: number;
 }
 
+interface PanZoomControls {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetView: () => void;
+  setTransform: (next: Partial<Transform>) => void;
+}
+
+interface PanZoomElement extends HTMLDivElement {
+  __panzoom?: PanZoomControls;
+}
+
 export function PanZoom({ children, className = '', minZoom = 0.3, maxZoom = 3 }: PanZoomProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -109,7 +120,12 @@ export function PanZoom({ children, className = '', minZoom = 0.3, maxZoom = 3 }
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    (el as any).__panzoom = { zoomIn, zoomOut, resetView, setTransform: updateTransform };
+    (el as PanZoomElement).__panzoom = {
+      zoomIn,
+      zoomOut,
+      resetView,
+      setTransform: updateTransform,
+    };
   }, [updateTransform]);
 
   const contentStyle: React.CSSProperties = {
