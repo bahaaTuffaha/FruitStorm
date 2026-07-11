@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/assets/hero.png" width="140" alt="Fruitstorm logo" />
+<img src="src/assets/logo.svg" width="96" alt="Fruitstorm logo" />
 
 # Fruitstorm
 
@@ -110,10 +110,36 @@ Open **http://localhost:5173**, create a board, and hit **Start**.
 ```bash
 npm run dev:fe    # Frontend only
 npm run dev:be    # Background job server only
-npm run build     # Production build
-npm run preview   # Preview production build
+npm run build     # Production build (Vite → dist/)
+npm start         # Serve UI + API from dist/ (production)
+npm run preview   # Vite-only preview of the static build
 npm run lint      # ESLint
 ```
+
+### Docker
+
+Production image serves the **built UI and the generation API** on a single port.
+
+```bash
+# Build & run
+docker compose up --build -d
+
+# Or without Compose
+docker build -t fruitstorm .
+docker run --rm -p 3456:3456 fruitstorm
+```
+
+Open **http://localhost:3456**.
+
+| Env | Default | Meaning |
+|-----|---------|---------|
+| `PORT` | `3456` | Container listen port (host map with `-p`) |
+| `HOST` | `0.0.0.0` | Bind address inside the container |
+| `NODE_ENV` | `production` | Enables static file serving from `dist/` |
+
+**Local LLMs (Ollama / LM Studio):** the browser calls your LLM base URL directly. Keep using `http://localhost:11434/v1` (etc.) in settings when the model runs on the host — no special Docker networking required for that path.
+
+**Remote APIs:** the container needs outbound HTTPS so the server can reach OpenAI-compatible providers during generation jobs.
 
 ---
 

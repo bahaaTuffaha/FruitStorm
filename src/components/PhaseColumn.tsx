@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Phase, FruitStatus, Fruit } from "../types";
+import { getPhaseTimingLabel } from "../lib/phaseTiming";
 import { FruitPill } from "./FruitPill";
 import { Spinner } from "./Spinner";
 
@@ -18,10 +19,13 @@ interface PhaseColumnProps {
   onDeleteFruit?: (fruitId: string) => void;
   onAddFruit?: () => void;
   onReorderFruits?: (newFruits: Fruit[]) => void;
+  onMoveFruit?: (fromPhaseId: string, fruitId: string, toPhaseId: string, targetIndex: number) => void;
   onFork?: () => void;
   onMoveToLastPhase?: (fruitId: string) => void;
   regeneratingFruitId?: string | null;
   onRetry?: () => void;
+  onStop?: () => void;
+  elapsedMs?: number;
   isAnyGenerating?: boolean;
 }
 
@@ -40,10 +44,13 @@ export function PhaseColumn({
   onDeleteFruit,
   onAddFruit,
   onReorderFruits,
+  onMoveFruit,
   onFork,
   onMoveToLastPhase,
   regeneratingFruitId,
   onRetry,
+  onStop,
+  elapsedMs,
   isAnyGenerating = false,
 }: PhaseColumnProps) {
   const moreCount = phase.fruits.filter((f) => f.status === "more").length;
@@ -52,6 +59,7 @@ export function PhaseColumn({
   ).length;
 
   const isPending = phase.isPending;
+  const timingLabel = getPhaseTimingLabel(phase, elapsedMs);
 
   // Drag indication state (local, non-persisted)
   const [dragOver, setDragOver] = useState<{
@@ -110,19 +118,30 @@ export function PhaseColumn({
       </div>
 
       {isPending ? (
-        <div className="pending-phase">
-          <div className="loading-state">
-            <Spinner size={24} />
-            <p>Waiting for LLM...</p>
+        <div
+          className={`pending-phase${phase.generationError ? " is-error" : " is-loading"}`}
+        >
+          <div className="llm-loading-block">
+            <Spinner size={22} />
+            <p className="llm-loading-title">
+              {phase.generationError ? "Generation failed" : "Thinking…"}
+            </p>
             {phase.generationError && (
               <p className="error-text">{phase.generationError}</p>
             )}
           </div>
-          {onRetry && (
-            <button type="button" className="secondary-btn" onClick={onRetry}>
-              Retry Generation
-            </button>
-          )}
+          <div className="pending-phase-actions">
+            {onStop && phase.jobId && !phase.generationError && (
+              <button type="button" className="ghost-btn danger" onClick={onStop}>
+                Stop
+              </button>
+            )}
+            {onRetry && phase.generationError && (
+              <button type="button" className="secondary-btn" onClick={onRetry}>
+                Retry
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div
@@ -133,9 +152,21 @@ export function PhaseColumn({
           onDrop={(e) => {
             e.preventDefault();
             parseInt(e.dataTransfer.getData("text/plain"));
-            if (!onReorderFruits) return;
-            // Reordering handled in parent
             setDragOver(null);
+
+            // Support cross-phase append (new): check extra source data first
+            const sourceData = e.dataTransfer.getData("text/x-fruit-source");
+            if (sourceData && onMoveFruit) {
+              try {
+                const src = JSON.parse(sourceData);
+                if (src.phaseId && src.phaseId !== phase.id) {
+                  onMoveFruit(src.phaseId, src.fruitId, phase.id, phase.fruits.length);
+                  return;
+                }
+              } catch {}
+            }
+
+            if (!onReorderFruits) return;
           }}
         >
           {phase.fruits.map((fruit, fruitIndex) => {
@@ -155,6 +186,12 @@ export function PhaseColumn({
                     e.dataTransfer.setData("text/plain", fruitIndex.toString());
                     e.dataTransfer.effectAllowed = "move";
                   }
+                  if (onMoveFruit) {
+                    e.dataTransfer.setData(
+                      "text/x-fruit-source",
+                      JSON.stringify({ phaseId: phase.id, fruitId: fruit.id })
+                    );
+                  }
                 }}
                 onDragOver={(e) => {
                   if (!onReorderFruits) return;
@@ -169,9 +206,30 @@ export function PhaseColumn({
                   setDragOver(null);
                 }}
                 onDrop={(e) => {
-                  if (!onReorderFruits) return;
                   e.preventDefault();
+                  e.stopPropagation();
                   setDragOver(null);
+
+                  // Check for cross-phase first (using extra data)
+                  const sourceData = e.dataTransfer.getData("text/x-fruit-source");
+                  if (sourceData && onMoveFruit) {
+                    try {
+                      const src = JSON.parse(sourceData);
+                      if (src.phaseId && src.phaseId !== phase.id) {
+                        const el = e.currentTarget as HTMLDivElement;
+                        const rect = el.getBoundingClientRect();
+                        const pos =
+                          e.clientY - rect.top < rect.height / 2 ? "before" : "after";
+                        let insertAt = fruitIndex;
+                        if (pos === "after") insertAt = fruitIndex + 1;
+                        onMoveFruit(src.phaseId, src.fruitId, phase.id, insertAt);
+                        return;
+                      }
+                    } catch {}
+                  }
+
+                  // Original intra-phase logic (unchanged)
+                  if (!onReorderFruits) return;
                   const fromIndex = parseInt(
                     e.dataTransfer.getData("text/plain"),
                   );
@@ -210,8 +268,10 @@ export function PhaseColumn({
 
           {isGenerating && (
             <div className="fruit skeleton">
-              <Spinner size={14} />
-              <span className="fruit-text">Generating ideas…</span>
+              <div className="loading-state" style={{ padding: '4px 0', gap: '6px' }}>
+                <Spinner size={16} />
+                <span className="fruit-text">Generating ideas…</span>
+              </div>
             </div>
           )}
 
@@ -239,6 +299,15 @@ export function PhaseColumn({
             {isFinalizing ? "Finalizing…" : "Finalize Brainstorming"}
           </button>
         </div>
+      )}
+
+      {timingLabel && (
+        <span
+          className={`phase-timing${elapsedMs != null ? " is-live" : ""}`}
+          title="LLM generation time"
+        >
+          {timingLabel}
+        </span>
       )}
     </div>
   );

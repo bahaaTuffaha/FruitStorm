@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { Board } from '../types';
+import { FruitstormLogo } from './FruitstormLogo';
 
 interface BoardListProps {
   boards: Board[];
@@ -21,8 +22,13 @@ export function BoardList({ boards, onCreate, onSelect, onDelete }: BoardListPro
   return (
     <div className="board-list">
       <div className="board-list-header">
-        <h1>Fruitstorm</h1>
-        <p>Create a brainstorming session</p>
+        <div className="brand">
+          <FruitstormLogo className="brand-logo" size={72} />
+          <div className="brand-text">
+            <h1>Fruitstorm</h1>
+            <p>Create a brainstorming session</p>
+          </div>
+        </div>
       </div>
 
       <form onSubmit={handleCreate} className="create-form">

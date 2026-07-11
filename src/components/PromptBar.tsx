@@ -1,15 +1,23 @@
 import React, { useState } from 'react';
+import {
+  DEFAULT_FRUIT_COUNT,
+  MAX_FRUIT_COUNT,
+  MIN_FRUIT_COUNT,
+  clampFruitCount,
+} from '../types';
 import { Spinner } from './Spinner';
 
 interface PromptBarProps {
   disabled?: boolean;
   placeholder?: string;
-  onSubmit: (text: string) => void;
-  onNextPhase?: (extra: string) => void;
+  onSubmit: (text: string, count: number) => void;
+  onNextPhase?: (extra: string, count: number) => void;
   onAddFocus?: (focus: string) => void;
   hasPhases: boolean;
   isGenerating?: boolean;
   contextTokens?: number;
+  fruitCount?: number;
+  onFruitCountChange?: (count: number) => void;
 }
 
 export function PromptBar({
@@ -21,8 +29,37 @@ export function PromptBar({
   hasPhases,
   isGenerating,
   contextTokens,
+  fruitCount: controlledCount,
+  onFruitCountChange,
 }: PromptBarProps) {
   const [value, setValue] = useState('');
+  const [internalCount, setInternalCount] = useState(DEFAULT_FRUIT_COUNT);
+
+  const isCountControlled =
+    controlledCount !== undefined && onFruitCountChange !== undefined;
+  const fruitCount = isCountControlled
+    ? clampFruitCount(controlledCount)
+    : clampFruitCount(internalCount);
+
+  const setFruitCount = (next: number) => {
+    const clamped = clampFruitCount(next);
+    if (isCountControlled) {
+      onFruitCountChange(clamped);
+    } else {
+      setInternalCount(clamped);
+    }
+  };
+
+  const handleCountChange = (raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    setFruitCount(parsed);
+  };
+
+  const handleCountBlur = () => {
+    // Re-clamp in case the browser left a value outside min/max.
+    setFruitCount(fruitCount);
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -30,7 +67,7 @@ export function PromptBar({
     if (!trimmed) return;
 
     if (!hasPhases) {
-      onSubmit(trimmed);
+      onSubmit(trimmed, fruitCount);
     } else if (onAddFocus) {
       // Enter in input when phases exist: just add as focus, do not generate
       onAddFocus(trimmed);
@@ -48,7 +85,7 @@ export function PromptBar({
   const doNextPhase = () => {
     const extra = value.trim();
     if (onNextPhase) {
-      onNextPhase(extra);
+      onNextPhase(extra, fruitCount);
       setValue('');
     }
   };
@@ -66,6 +103,22 @@ export function PromptBar({
           className="prompt-input"
         />
 
+        <label className="fruit-count-control" title={`Ideas per phase (${MIN_FRUIT_COUNT}–${MAX_FRUIT_COUNT})`}>
+          <span className="fruit-count-label">Ideas</span>
+          <input
+            type="number"
+            className="fruit-count-input"
+            min={MIN_FRUIT_COUNT}
+            max={MAX_FRUIT_COUNT}
+            step={1}
+            value={fruitCount}
+            onChange={(e) => handleCountChange(e.target.value)}
+            onBlur={handleCountBlur}
+            disabled={disabled || isGenerating}
+            aria-label={`Number of ideas to generate (${MIN_FRUIT_COUNT} to ${MAX_FRUIT_COUNT})`}
+          />
+        </label>
+
         {!hasPhases ? (
           <button
             type="submit"
@@ -74,7 +127,7 @@ export function PromptBar({
           >
             {isGenerating ? (
               <>
-                <Spinner size={14} /> Generating…
+                <Spinner size={14} /> Working…
               </>
             ) : (
               'Start'
@@ -82,14 +135,6 @@ export function PromptBar({
           </button>
         ) : (
           <>
-            <button
-              type="button"
-              className={`secondary-btn ${isGenerating ? 'loading' : ''}`}
-              onClick={doNextPhase}
-              disabled={disabled || isGenerating}
-            >
-              {isGenerating ? 'Generating…' : 'Next Phase'}
-            </button>
             <button
               type="submit"
               className={`primary-btn ${isGenerating ? 'loading' : ''}`}
@@ -103,6 +148,14 @@ export function PromptBar({
               ) : (
                 'Add Focus'
               )}
+            </button>
+            <button
+              type="button"
+              className={`secondary-btn ${isGenerating ? 'loading' : ''}`}
+              onClick={doNextPhase}
+              disabled={disabled || isGenerating}
+            >
+              {isGenerating ? 'Working…' : 'Next Phase'}
             </button>
           </>
         )}

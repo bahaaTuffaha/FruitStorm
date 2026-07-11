@@ -1,92 +1,136 @@
 import type { LLMConfig, Board } from '../../types';
 import { DEFAULT_LLM_CONFIG } from '../../types';
 import { getClient } from './client';
+import type OpenAI from 'openai';
 import { REPORT_SYSTEM_PROMPT, FINAL_REPORT_INSTRUCTION, CONDENSED_REPORT_INSTRUCTION } from './prompts';
 import { classifyError, getFriendlyMessage } from './errors';
 
+function formatFruitLine(title: string, context: string, prefix = ''): string {
+  const body = context ? `${title} — ${context}` : title;
+  return `${prefix}${body}`;
+}
+
 function buildCondensedReportContext(board: Board): string {
   const lines: string[] = [];
+  const phaseCount = board.phases.length;
 
   lines.push(`OVERALL OBJECTIVE:\n${board.objective || '(no objective set)'}\n`);
+  lines.push(`SESSION: ${phaseCount} phase${phaseCount === 1 ? '' : 's'} (condensed history).\n`);
 
   if (board.focuses && board.focuses.length > 0) {
-    lines.push(`ADDITIONAL FOCUSES:\n${board.focuses.map(f => `- ${f}`).join('\n')}\n`);
+    lines.push(`ADDITIONAL FOCUSES (treat as constraints):\n${board.focuses.map(f => `- ${f}`).join('\n')}\n`);
   }
 
   const allMore = new Set<string>();
   const allExclude = new Set<string>();
 
-  board.phases.forEach(phase => {
-    phase.fruits.forEach(f => {
-      const label = `${f.title}${f.context ? ' — ' + f.context : ''}`;
+  board.phases.forEach((phase) => {
+    phase.fruits.forEach((f) => {
+      const label = formatFruitLine(f.title, f.context);
       if (f.status === 'more') allMore.add(label);
       if (f.status === 'exclude') allExclude.add(label);
     });
   });
 
   if (allMore.size > 0) {
-    lines.push(`\nKEY DIRECTIONS (marked "more"):\n${Array.from(allMore).join('\n')}`);
+    lines.push(`KEY DIRECTIONS (marked "more") — prioritize:\n${Array.from(allMore).join('\n')}`);
   }
   if (allExclude.size > 0) {
-    lines.push(`\nEXCLUDED DIRECTIONS:\n${Array.from(allExclude).join('\n')}`);
+    lines.push(`\nEXCLUDED DIRECTIONS — do not recommend:\n${Array.from(allExclude).join('\n')}`);
   }
 
-  const lastPhase = board.phases[board.phases.length - 1];
+  const lastPhase = board.phases[phaseCount - 1];
   if (lastPhase) {
-    lines.push(`\n--- LATEST PHASE (${board.phases.length}) ---`);
-    lastPhase.fruits.forEach(f => {
-      const prefix = f.status === 'more' ? '[MORE] ' : f.status === 'exclude' ? '[EXCLUDE] ' : '';
-      const line = `${f.title}${f.context ? ' — ' + f.context : ''}`;
-      lines.push(`${prefix}${line}`);
+    lines.push(`\n--- LATEST PHASE (${phaseCount}) — primary input ---`);
+    lastPhase.fruits.forEach((f) => {
+      const prefix =
+        f.status === 'more' ? '[MORE] ' : f.status === 'exclude' ? '[EXCLUDE] ' : '[NORMAL] ';
+      lines.push(formatFruitLine(f.title, f.context, prefix));
     });
   }
 
-  lines.push(`\nNote: Earlier phases were condensed to fit context limits.`);
+  lines.push(`\nNote: Earlier phases were condensed to fit context limits. Prefer latest-phase marks when they conflict with earlier ones.`);
 
   return lines.join('\n');
 }
 
 function buildFinalReportContext(board: Board): string {
   const lines: string[] = [];
-
-  lines.push(`OVERALL OBJECTIVE:\n${board.objective || '(no objective set)'}\n`);
-
-  if (board.focuses && board.focuses.length > 0) {
-    lines.push(`ADDITIONAL FOCUSES:\n${board.focuses.map(f => `- ${f}`).join('\n')}\n`);
-  }
-
-  const lastPhaseIndex = board.phases.length - 1;
+  const phaseCount = board.phases.length;
+  const lastPhaseIndex = phaseCount - 1;
   const lastPhase = board.phases[lastPhaseIndex];
 
-  if (lastPhase) {
-    lines.push(`--- FINAL PHASE (Phase ${lastPhaseIndex + 1}) ---\n`);
+  lines.push(`OVERALL OBJECTIVE:\n${board.objective || '(no objective set)'}\n`);
+  lines.push(`SESSION: ${phaseCount} phase${phaseCount === 1 ? '' : 's'} completed.\n`);
 
-    const more = lastPhase.fruits.filter(f => f.status === 'more')
-      .map(f => `${f.title}${f.context ? ' — ' + f.context : ''}`);
-    const exclude = lastPhase.fruits.filter(f => f.status === 'exclude')
-      .map(f => `${f.title}${f.context ? ' — ' + f.context : ''}`);
-    const normal = lastPhase.fruits.filter(f => f.status === 'normal')
-      .map(f => `${f.title}${f.context ? ' — ' + f.context : ''}`);
+  if (board.focuses && board.focuses.length > 0) {
+    lines.push(`ADDITIONAL FOCUSES (treat as constraints):\n${board.focuses.map(f => `- ${f}`).join('\n')}\n`);
+  }
+
+  // Prior phases: compact journey signal so the report can honor consistent themes
+  // without dumping every fruit. Final phase remains authoritative.
+  if (phaseCount > 1) {
+    const priorMore: string[] = [];
+    const priorExclude: string[] = [];
+
+    board.phases.slice(0, lastPhaseIndex).forEach((phase, idx) => {
+      phase.fruits.forEach((f) => {
+        const label = formatFruitLine(f.title, f.context, `P${idx + 1}: `);
+        if (f.status === 'more') priorMore.push(label);
+        if (f.status === 'exclude') priorExclude.push(label);
+      });
+    });
+
+    if (priorMore.length || priorExclude.length) {
+      lines.push(`--- JOURNEY HIGHLIGHTS (phases before final; secondary to final phase) ---`);
+      if (priorMore.length) {
+        lines.push(`Earlier directions marked more:\n${priorMore.join('\n')}`);
+      }
+      if (priorExclude.length) {
+        lines.push(`Earlier directions marked exclude:\n${priorExclude.join('\n')}`);
+      }
+      lines.push('');
+    }
+  }
+
+  if (lastPhase) {
+    lines.push(`--- FINAL PHASE (Phase ${lastPhaseIndex + 1}) — primary input ---\n`);
+
+    const more = lastPhase.fruits
+      .filter((f) => f.status === 'more')
+      .map((f) => formatFruitLine(f.title, f.context, '[MORE] '));
+    const exclude = lastPhase.fruits
+      .filter((f) => f.status === 'exclude')
+      .map((f) => formatFruitLine(f.title, f.context, '[EXCLUDE] '));
+    const normal = lastPhase.fruits
+      .filter((f) => f.status === 'normal')
+      .map((f) => formatFruitLine(f.title, f.context, '[NORMAL] '));
 
     if (more.length) {
-      lines.push(`SELECTED TO INCLUDE / DEVELOP (more):\n${more.join('\n')}`);
+      lines.push(`SELECTED TO INCLUDE / DEVELOP (more) — lead with these:\n${more.join('\n')}`);
     }
     if (exclude.length) {
-      lines.push(`SELECTED TO EXCLUDE:\n${exclude.join('\n')}`);
+      lines.push(`SELECTED TO EXCLUDE — do not recommend:\n${exclude.join('\n')}`);
     }
     if (normal.length) {
-      lines.push(`ACCEPTABLE / NEUTRAL:\n${normal.join('\n')}`);
+      lines.push(`ACCEPTABLE / NEUTRAL (supporting only):\n${normal.join('\n')}`);
     }
 
     if (!more.length && !exclude.length && !normal.length) {
-      lines.push(`(No specific preferences marked in this phase)`);
+      lines.push(`(No fruits in the final phase)`);
+    } else if (!more.length) {
+      lines.push(`\nNote: No fruits marked "more" in the final phase. Infer the best coherent direction from objective, focuses, and available fruits; state lower confidence.`);
     }
   }
 
   return lines.join('\n');
 }
 
-async function callForReport(client: any, model: string, userPrompt: string): Promise<string> {
+async function callForReport(
+  client: OpenAI,
+  model: string,
+  userPrompt: string
+): Promise<string> {
   const completion = await client.chat.completions.create({
     model: model || DEFAULT_LLM_CONFIG.model,
     messages: [
@@ -122,7 +166,7 @@ export async function generateFinalReport(
 
   try {
     return await callForReport(client, model, fullPrompt);
-  } catch (err: any) {
+  } catch (err: unknown) {
     const classified = classifyError(err, model);
 
     if (classified.type === 'context') {
@@ -132,7 +176,7 @@ export async function generateFinalReport(
 
         const report = await callForReport(client, model, condensedPrompt);
         return `> Note: Report generated using a condensed history because the model has limited context.\n\n` + report;
-      } catch (fallbackErr: any) {
+      } catch (fallbackErr: unknown) {
         const fbClass = classifyError(fallbackErr, model);
         throw new Error(`Context limit reached even on condensed version. ${fbClass.message}`);
       }

@@ -1,0 +1,30 @@
+# Dependencies & build output (rebuilt in image)
+node_modules
+dist
+dist-ssr
+
+# Git / IDE / local
+.git
+.gitignore
+.vscode
+.idea
+*.sw?
+*.local
+.DS_Store
+
+# Logs & coverage
+logs
+*.log
+npm-debug.log*
+coverage
+
+# Docs / non-runtime (keep image lean)
+DOCUMENTATION.md
+README.md
+*.md
+!package.json
+
+# Docker context noise
+Dockerfile*
+docker-compose*.yml
+.dockerignore

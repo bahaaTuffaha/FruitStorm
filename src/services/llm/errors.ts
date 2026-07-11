@@ -1,3 +1,5 @@
+import { getErrorMessage, getErrorStatus } from '../../lib/errors';
+
 export type LLMErrorType =
   | 'context'
   | 'connection'
@@ -10,13 +12,13 @@ export type LLMErrorType =
 export interface FriendlyLLMError {
   type: LLMErrorType;
   message: string;
-  original?: any;
+  original?: unknown;
 }
 
-export function classifyError(err: any, model: string): FriendlyLLMError {
-  const raw = err?.message || '';
+export function classifyError(err: unknown, model: string): FriendlyLLMError {
+  const raw = getErrorMessage(err);
   const msg = raw.toLowerCase();
-  const status = err?.status || err?.response?.status;
+  const status = getErrorStatus(err);
 
   if (
     msg.includes('context') ||
@@ -94,7 +96,6 @@ export function classifyError(err: any, model: string): FriendlyLLMError {
   };
 }
 
-export function getFriendlyMessage(err: any, model: string): string {
-  const classified = classifyError(err, model);
-  return classified.message;
+export function getFriendlyMessage(err: unknown, model: string): string {
+  return classifyError(err, model).message;
 }

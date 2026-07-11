@@ -15,7 +15,7 @@ export async function testLLMConnection(config: LLMConfig): Promise<{ ok: boolea
     });
     const reply = res.choices[0]?.message?.content?.trim() ?? '';
     return { ok: true, message: reply || 'Connected successfully' };
-  } catch (err: any) {
+  } catch (err: unknown) {
     const friendly = classifyError(err, config.model).message;
     return { ok: false, message: friendly };
   }
