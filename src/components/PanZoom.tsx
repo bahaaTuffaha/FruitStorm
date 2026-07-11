@@ -76,7 +76,13 @@ export function PanZoom({ children, className = '', minZoom = 0.3, maxZoom = 3 }
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     // Only pan when dragging background (not on interactive children)
     const target = e.target as HTMLElement;
-    if (target.closest('.fruit, .phase-header, button, input, textarea')) return;
+    if (
+      target.closest(
+        '.fruit, .fruit-wrapper, .phase-header, .phase-node, .phase-node-drag, .phase-node-cta, button, input, textarea',
+      )
+    ) {
+      return;
+    }
 
     setIsDragging(true);
     dragStart.current = {
@@ -163,7 +169,9 @@ export function PanZoom({ children, className = '', minZoom = 0.3, maxZoom = 3 }
         </button>
       </div>
 
-      <div className="panzoom-hint">Drag background to pan • Scroll to zoom</div>
+      <div className="panzoom-hint">
+        Drag background to pan • Scroll to zoom • Drag phase header to move
+      </div>
     </div>
   );
 }

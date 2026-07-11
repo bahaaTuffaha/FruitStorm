@@ -15,38 +15,6 @@
   --light-gray: #f0f4f8ff;
   --sage-green: #7fb069ff;
 
-  --text: var(--ink-black);
-  --text-h: var(--ink-black);
-  --bg: var(--bright-snow);
-  --border: var(--deep-space-blue-3);
-  --code-bg: #f0f4f8ff;
-  --accent: var(--charcoal-blue-4);
-  --accent-bg: rgba(72, 82, 101, 0.1);
-  --accent-border: rgba(72, 82, 101, 0.5);
-  --social-bg: rgba(0, 0, 0, 0.04);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
-}
-
-:root.dark {
   --text: var(--bright-snow);
   --text-h: var(--bright-snow);
   --bg: var(--ink-black);
@@ -58,10 +26,24 @@
   --social-bg: rgba(255, 255, 255, 0.05);
   --shadow:
     rgba(0, 0, 0, 0.6) 0 10px 15px -3px, rgba(0, 0, 0, 0.35) 0 4px 6px -2px;
-}
 
-:root.dark #social .button-icon {
-  filter: invert(1) brightness(2);
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
 }
 
 #root {

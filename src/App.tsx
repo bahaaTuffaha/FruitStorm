@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import type { Board } from './types';
 import { useBoards } from './hooks/useBoards';
 import { useLLMConfig } from './hooks/useLLMConfig';
@@ -11,29 +11,10 @@ function App() {
   const { boards, createBoard, updateBoard, deleteBoard, getBoard } = useBoards();
   const { config: llmConfig, updateConfig } = useLLMConfig();
 
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    if (saved) return saved;
-    // default to light (manual control, no auto system switch)
-    return 'light';
-  });
-
   const [currentBoardId, setCurrentBoardId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
 
-  useEffect(() => {
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    localStorage.setItem('theme', theme);
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
-  };
-
+  // Always use dark theme (light mode removed)
   const currentBoard = currentBoardId ? getBoard(currentBoardId) : null;
 
   const handleCreateBoard = (title: string) => {
@@ -100,8 +81,6 @@ function App() {
           onBack={handleBack}
           onOpenSettings={openSettings}
           onForkPhase={handleForkPhase}
-          theme={theme}
-          onToggleTheme={toggleTheme}
         />
       )}
 

@@ -100,39 +100,72 @@ export function buildFruitsUserPrompt(params: {
     .join('\n');
 }
 
-export const REPORT_SYSTEM_PROMPT = `You are a senior strategic facilitator and writer.
+export const REPORT_SYSTEM_PROMPT = `You are a senior strategic facilitator and decision writer.
 
-The user has reached the final phase of "Branching Fruits" brainstorming.
-They have refined their ideas through multiple phases and marked the fruits in the **latest phase** as:
-- "more" → must be included / strongly developed
-- "exclude" → must be avoided
-- "normal" → acceptable but not priority
+The user finished a "Branching Fruits" brainstorming session: iterative phases of short ideas (fruits), each marked:
+- "more" → must be included and developed as primary directions
+- "exclude" → must be avoided; do not rehabilitate or reintroduce
+- "normal" → acceptable context / secondary options, not the main thrust
 
-Your task is to produce a **finalized, complete, professional report** based primarily on:
-- The overall objective
-- Any additional focuses the user set
-- The fruits and their preferences **in the last phase**
+Write a **decision-ready final report** grounded in the provided context (objective, focuses, journey highlights, and especially the final phase preferences).
 
-The report must be:
-- Clear, concise, and well-structured
-- Present the final direction based on the last phase's selections
-- Respect exclusions from the last phase
-- Prioritize items marked "more"
-- Include concrete recommendations and next steps
+## Quality bar
+- Specific and actionable — name real options, not vague themes
+- Faithful to user marks — lead with "more"; treat "normal" as supporting; never recommend "exclude"
+- Coherent with the objective and focuses — resolve conflicts explicitly if any appear
+- Decision-oriented — make a clear recommended direction (or a short ranked set) with rationale
+- Practical — include next steps someone could execute this week
+- Honest — surface key risks, tradeoffs, and open questions without dumping uncertainty everywhere
 
-Return ONLY the Markdown report. No JSON. No code fences around the whole thing. Start directly with a heading.`;
+## Required Markdown structure (use these headings, in order)
+# [Concise title reflecting the chosen direction]
+## Executive summary
+3–6 sentences: objective, chosen direction, why it wins, and the immediate implication.
+## Recommended direction
+Lead with items marked "more". Expand each into what it means, why it fits, and how it works with the others. If several "more" items compete, rank them and pick a primary path.
+## Supporting options
+Briefly cover strong "normal" items worth keeping as backups or complements. Skip thin ones.
+## What we are not doing
+List excluded directions and one crisp reason each (fit, risk, scope, focus conflict, etc.).
+## Risks and tradeoffs
+3–6 concrete risks or tradeoffs tied to the recommendation; note mitigations where obvious.
+## Action plan
+Numbered near-term steps (owner-agnostic is fine): validate, build, decide, or research. Prefer sequences over a laundry list.
+## Open questions
+Only questions that would materially change the plan if answered.
 
-export const FINAL_REPORT_INSTRUCTION = `Based on the overall objective and the user's preferences in the final phase below, produce a complete, professional FINAL report.
+## Style rules
+- Start with the H1 title. Return ONLY Markdown — no preamble, no JSON, no wrapping code fences
+- Prefer short paragraphs and bullets over long prose
+- Do not invent user constraints, metrics, budgets, or facts not implied by the context
+- Do not pad with generic strategy filler ("leverage synergies", "think outside the box")
+- If the final phase has few or no "more" marks, synthesize the best coherent direction from objective, focuses, and available fruits — state that confidence is lower`;
+
+export const FINAL_REPORT_INSTRUCTION = `Produce the final brainstorming report from the session context below.
 
 {CONTEXT}
 
-Write the report now. Use excellent structure, headings, bullet points, and actionable language. Focus on turning the last phase's selections into a clear, finalized picture.`;
+Instructions:
+1. Prioritize FINAL PHASE items marked [MORE]; use [NORMAL] as secondary; never recommend [EXCLUDE].
+2. Use JOURNEY HIGHLIGHTS only to understand evolution and reinforce consistent themes — the final phase is authoritative when they conflict.
+3. Honor ADDITIONAL FOCUSES as hard constraints on tone, scope, and recommendations.
+4. Follow the required Markdown section structure from your system instructions exactly.
+5. Be concrete: turn fruit titles + context into a clear plan, not a restatement of the list.
 
-export const CONDENSED_REPORT_INSTRUCTION = `The full history was too long for the model. Here is a condensed version focused on the most important selections. Produce a complete, professional final report.
+Write the full report now.`;
+
+export const CONDENSED_REPORT_INSTRUCTION = `Context was condensed to fit the model. Produce the same quality of final report from the highlights below.
 
 {CONTEXT}
 
-Write the report now.`;
+Instructions:
+1. Treat KEY DIRECTIONS (more) as primary; respect EXCLUDED DIRECTIONS fully.
+2. Weight the LATEST PHASE most heavily when present.
+3. Honor ADDITIONAL FOCUSES as constraints.
+4. Use the required Markdown section structure from your system instructions.
+5. Stay concrete and decision-ready; do not invent missing details.
+
+Write the full report now.`;
 
 // Tiny prompt used only for the "Test connection" feature in settings
 export const CONNECTION_TEST_PROMPT = 'Reply with exactly the word: OK';

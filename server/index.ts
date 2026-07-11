@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import type {
   FruitAlternativeParams,
   GenerationJob,
@@ -8,11 +11,16 @@ import type {
   LLMConfig,
   PhaseGenerationParams,
 } from '../src/types';
+import { clampFruitCount } from '../src/types';
 import { generateFruits, regenerateSingleFruit } from '../src/services/llm/index';
 import { getErrorMessage, isAbortError, isCancelledError } from '../src/lib/errors';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3456;
+const HOST = process.env.HOST || '0.0.0.0';
+const isProd = process.env.NODE_ENV === 'production';
+const distPath = path.resolve(__dirname, '../dist');
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
@@ -84,7 +92,7 @@ async function runJob(
         phaseParams.normal ?? [],
         phaseParams.extraGuidance,
         phaseParams.focuses ?? [],
-        phaseParams.count ?? 10,
+        clampFruitCount(phaseParams.count),
         controller.signal
       );
 
@@ -168,7 +176,25 @@ app.get('/api/ping', (_req, res) => {
   res.json({ ok: true, time: Date.now() });
 });
 
-app.listen(PORT, () => {
-  console.log(`[fruitstorm-server] listening on http://localhost:${PORT}`);
-  console.log(`[fruitstorm-server] proxy target for Vite: /api -> http://localhost:${PORT}`);
+// Production: serve the Vite build from the same origin as /api (Docker / `npm start`).
+if (isProd && fs.existsSync(distPath)) {
+  app.use(express.static(distPath, { index: false, maxAge: '1h' }));
+
+  // SPA fallback — any non-API GET returns index.html
+  app.get(/^(?!\/api).*/, (_req, res) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+
+  console.log(`[fruitstorm-server] serving static UI from ${distPath}`);
+} else if (isProd) {
+  console.warn(
+    `[fruitstorm-server] NODE_ENV=production but dist/ not found at ${distPath}. API only.`,
+  );
+}
+
+app.listen(PORT, HOST, () => {
+  console.log(`[fruitstorm-server] listening on http://${HOST}:${PORT}`);
+  if (!isProd) {
+    console.log(`[fruitstorm-server] proxy target for Vite: /api -> http://localhost:${PORT}`);
+  }
 });

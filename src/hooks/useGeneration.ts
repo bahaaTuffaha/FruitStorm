@@ -8,8 +8,9 @@ import type {
   Phase,
   PhaseGenerationParams,
 } from '../types';
-import { isGenerationJob } from '../types';
+import { clampFruitCount, isGenerationJob } from '../types';
 import { getErrorMessage } from '../lib/errors';
+import { nextPhasePosition } from '../lib/phaseLayout';
 import { 
   suggestNextFocuses 
 } from '../services/llm';
@@ -26,10 +27,10 @@ interface UseGenerationReturn {
   isSuggesting: boolean;
   suggestedFocuses: string[];
   showSuggestions: boolean;
-  startInitialGeneration: (goal: string) => void;
-  startNextPhase: (extraGuidance?: string) => void;
+  startInitialGeneration: (goal: string, count?: number) => void;
+  startNextPhase: (extraGuidance?: string, count?: number) => void;
   regenerateFruit: (phaseId: string, fruitId: string) => void;
-  retryGeneration: (phaseId: string) => void;
+  retryGeneration: (phaseId: string, count?: number) => void;
   stopGeneration: (phaseId: string) => void;
   jobElapsedMs: Record<string, number>;
   handleSuggestNextFocus: () => void;
@@ -270,7 +271,7 @@ export function useGeneration({
     }
   }, [llmConfig, updatePhase, setIsGenerating]);
 
-  const startInitialGeneration = useCallback(async (goal: string) => {
+  const startInitialGeneration = useCallback(async (goal: string, count?: number) => {
     if (board.phases.length > 0) return;
 
     // This (the very first prompt after creating a board) goes through the exact
@@ -281,6 +282,7 @@ export function useGeneration({
     // This is what lets generation survive closing the tab.
 
     const phaseId = `phase-${Date.now()}`;
+    const fruitCount = clampFruitCount(count);
 
     // Build a *single* board update containing both the new pending phase and
     // (if needed) the objective. Doing two separate onUpdateBoard calls can
@@ -291,6 +293,7 @@ export function useGeneration({
       id: phaseId,
       fruits: [],
       isPending: true,
+      position: nextPhasePosition(current.phases),
     };
     const shouldSetObjective = !current.objective;
     onUpdateBoard({
@@ -308,14 +311,15 @@ export function useGeneration({
       normal: [],
       extraGuidance: goal,
       focuses: board.focuses || [],
-      count: 10,
+      count: fruitCount,
     });
   }, [board, onUpdateBoard, startPhaseGenerationJob]);
 
-  const startNextPhase = useCallback(async (extraGuidance = '') => {
+  const startNextPhase = useCallback(async (extraGuidance = '', count?: number) => {
     const trimmedExtra = extraGuidance.trim();
     const currentFocuses = board.focuses || [];
     let newFocuses = [...currentFocuses];
+    const fruitCount = clampFruitCount(count);
 
     // Build base for a *single* update that includes both any new focus and the
     // pending phase. Separate onUpdateBoard calls risk one clobbering the other
@@ -331,6 +335,7 @@ export function useGeneration({
       id: phaseId,
       fruits: [],
       isPending: true,
+      position: nextPhasePosition(baseForUpdate.phases),
     };
     onUpdateBoard({
       ...baseForUpdate,
@@ -360,7 +365,7 @@ export function useGeneration({
       normal,
       extraGuidance: trimmedExtra || undefined,
       focuses: newFocuses,
-      count: 10,
+      count: fruitCount,
     });
   }, [board, onUpdateBoard, startPhaseGenerationJob]);
 
@@ -433,11 +438,12 @@ export function useGeneration({
     }
   }, [board, llmConfig, onUpdateBoard]);
 
-  const retryGeneration = useCallback(async (phaseId: string) => {
+  const retryGeneration = useCallback(async (phaseId: string, count?: number) => {
     const phaseIndex = board.phases.findIndex(p => p.id === phaseId);
     if (phaseIndex === -1) return;
 
     const isInitial = phaseIndex === 0 && board.phases.length === 1;
+    const fruitCount = clampFruitCount(count);
 
     // Clear previous error/job and mark pending again
     clearPoller(phaseId);
@@ -471,7 +477,7 @@ export function useGeneration({
           normal: [],
           extraGuidance: board.objective,
           focuses: board.focuses || [],
-          count: 10,
+          count: fruitCount,
         }
       : {
           goal: board.objective,
@@ -480,7 +486,7 @@ export function useGeneration({
           normal,
           extraGuidance: undefined,
           focuses: board.focuses || [],
-          count: 10,
+          count: fruitCount,
         };
 
     await startPhaseGenerationJob(phaseId, params);

@@ -99,14 +99,14 @@ export function FruitPill({
           <div className="fruit-header">
             <span className="fruit-title">{title}</span>
           </div>
-          {context && (
-            <span className="fruit-context" style={{ fontStyle: 'italic', opacity: 0.6 }}>
+          <div className="loading-state" style={{ alignItems: 'flex-start', gap: '2px', padding: '2px 0' }}>
+            <span className="fruit-context" style={{ fontStyle: 'italic', opacity: 0.7 }}>
               Generating alternative…
             </span>
-          )}
+          </div>
         </div>
         <div className="fruit-controls" onClick={(e) => e.stopPropagation()}>
-          <Spinner size={16} />
+          <Spinner size={15} />
         </div>
       </div>
     );

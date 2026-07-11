@@ -1,0 +1,27 @@
+services:
+  fruitstorm:
+    build: .
+    image: fruitstorm:latest
+    container_name: fruitstorm
+    ports:
+      - "${PORT:-3456}:3456"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3456
+    # If Ollama/LM Studio runs on the host machine, the browser still talks to
+    # those endpoints from the user's machine (LLM base URL is client-side).
+    # The container only needs network for remote OpenAI-compatible APIs.
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3456/api/ping').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

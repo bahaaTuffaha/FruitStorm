@@ -1,5 +1,5 @@
 import type { Board, Fruit, GeneratedFruit, LLMConfig } from '../../types';
-import { DEFAULT_LLM_CONFIG } from '../../types';
+import { clampFruitCount, DEFAULT_LLM_CONFIG } from '../../types';
 import { CancelledGenerationError, isAbortError } from '../../lib/errors';
 import { getClient } from './client';
 import { SYSTEM_PROMPT, SUGGEST_FOCUSES_SYSTEM, buildSuggestFocusesPrompt, buildRegenerateFruitPrompt, buildFruitsUserPrompt } from './prompts';
@@ -37,6 +37,7 @@ export async function generateFruits(
   signal?: AbortSignal
 ): Promise<GeneratedFruit[]> {
   const client = getClient(config, { dangerouslyAllowBrowser: true });
+  const fruitCount = clampFruitCount(count);
 
   const userContent = buildFruitsUserPrompt({
     goal,
@@ -45,7 +46,7 @@ export async function generateFruits(
     more,
     exclude,
     normal,
-    count,
+    count: fruitCount,
   });
 
   try {
@@ -102,10 +103,10 @@ export async function generateFruits(
         title: f.title.split(/\s+/).slice(0, 6).join(' '),
         context: f.context,
       }))
-      .slice(0, count);
+      .slice(0, fruitCount);
 
     if (fruits.length === 0) {
-      const fallbackStrings = fallbackParse(raw, count);
+      const fallbackStrings = fallbackParse(raw, fruitCount);
       fruits = fallbackStrings.map((t) => ({ title: t, context: '' }));
     }
 

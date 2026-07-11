@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fruitstorm">
+  <defs>
+    <linearGradient id="fs-tile" x1="12" y1="6" x2="52" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2a3548"/>
+      <stop offset="100%" stop-color="#1a2230"/>
+    </linearGradient>
+    <linearGradient id="fs-fruit" x1="22" y1="24" x2="40" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9dca86"/>
+      <stop offset="100%" stop-color="#6f9f58"/>
+    </linearGradient>
+    <linearGradient id="fs-spark" x1="32" y1="14" x2="48" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f4f7fb"/>
+      <stop offset="100%" stop-color="#a8b4c6"/>
+    </linearGradient>
+    <filter id="fs-soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1.2" stdDeviation="1.2" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- App tile -->
+  <rect width="64" height="64" rx="16" fill="url(#fs-tile)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+
+  <!-- Branching idea sparks (storm) -->
+  <g fill="none" stroke="url(#fs-spark)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" opacity="0.95">
+    <path d="M33.5 28.5 C36 24.5 39.5 21.5 44 19.5"/>
+    <path d="M44 19.5 L41.2 18.2"/>
+    <path d="M44 19.5 L43.2 22.4"/>
+    <path d="M34.2 30.2 C38.2 28.8 42.2 29.4 46.2 32"/>
+    <path d="M46.2 32 L44.1 33.8"/>
+    <path d="M46.2 32 L47.4 29.6"/>
+    <path d="M33.8 32.5 C37.6 34.8 40.4 38.2 41.8 42.5"/>
+    <path d="M41.8 42.5 L39.4 42.1"/>
+    <path d="M41.8 42.5 L42.9 40.2"/>
+  </g>
+
+  <!-- Leaf -->
+  <path
+    d="M27.2 22.8 C24.6 18.4 21.2 16.2 17.4 15.6 C17.8 19.6 19.8 23.2 24 25.8 C25.2 26.5 26.5 25.2 27.2 22.8Z"
+    fill="#8fbe76"
+    opacity="0.95"
+  />
+  <path
+    d="M18.6 16.8 C20.8 18.2 23.2 20.4 25.1 23.4"
+    fill="none"
+    stroke="#5f8a4a"
+    stroke-width="1"
+    stroke-linecap="round"
+    opacity="0.55"
+  />
+
+  <!-- Stem -->
+  <path
+    d="M30.4 27.2 C29.6 24.8 28.8 22.6 29.6 20.4"
+    fill="none"
+    stroke="#6b7c5a"
+    stroke-width="1.6"
+    stroke-linecap="round"
+  />
+
+  <!-- Fruit body -->
+  <g filter="url(#fs-soft)">
+    <ellipse cx="29.2" cy="38.4" rx="10.4" ry="11.2" fill="url(#fs-fruit)"/>
+    <!-- highlight -->
+    <ellipse cx="25.8" cy="34.2" rx="3.6" ry="4.4" fill="#d7efc4" opacity="0.35"/>
+    <!-- subtle inner arc -->
+    <path
+      d="M22.4 39.2 C24.6 43.6 28.4 45.8 33.2 45.2"
+      fill="none"
+      stroke="#4f7a3f"
+      stroke-width="1.1"
+      stroke-linecap="round"
+      opacity="0.28"
+    />
+  </g>
+
+  <!-- Core spark origin (idea seed) -->
+  <circle cx="32.6" cy="31.2" r="1.6" fill="#f4f7fb" opacity="0.9"/>
+</svg>

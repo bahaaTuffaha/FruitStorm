@@ -13,6 +13,12 @@ export interface GeneratedFruit {
   context: string;
 }
 
+/** Canvas position for node-style phase layout (content coordinates). */
+export interface PhasePosition {
+  x: number;
+  y: number;
+}
+
 export interface Phase {
   id: string;
   fruits: Fruit[];
@@ -22,7 +28,14 @@ export interface Phase {
   expandJobId?: string; // server-backed job for expanding the current phase
   generationDurationMs?: number; // persisted LLM time for this phase (from backend)
   expandDurationMs?: number; // persisted LLM time for last expand on this phase
+  /** Free-form canvas position; connectors re-link when moved. */
+  position?: PhasePosition;
 }
+
+/** Default horizontal spacing for auto-laid-out phase nodes. */
+export const PHASE_NODE_WIDTH = 300;
+export const PHASE_NODE_GAP = 88;
+export const PHASE_NODE_DEFAULT_Y = 24;
 
 export interface Board {
   id: string;
@@ -44,6 +57,22 @@ export const DEFAULT_LLM_CONFIG: LLMConfig = {
   apiKey: '',
   model: 'llama3.2',
 };
+
+/** How many fruits to request for a new phase (Start / Next Phase / retry). */
+export const DEFAULT_FRUIT_COUNT = 10;
+export const MIN_FRUIT_COUNT = 1;
+export const MAX_FRUIT_COUNT = 30;
+
+/** Expand-current-branch adds a smaller fixed batch. */
+export const EXPAND_FRUIT_COUNT = 6;
+
+export function clampFruitCount(count: number | undefined | null): number {
+  const n =
+    typeof count === 'number' && Number.isFinite(count)
+      ? Math.round(count)
+      : DEFAULT_FRUIT_COUNT;
+  return Math.min(MAX_FRUIT_COUNT, Math.max(MIN_FRUIT_COUNT, n));
+}
 
 export const FRUIT_STATUSES: FruitStatus[] = ['normal', 'more', 'exclude'];
 

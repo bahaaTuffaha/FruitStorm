@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { Board, FruitStatus, GeneratedFruit, LLMConfig } from "../types";
-import { isGenerationJob } from "../types";
+import {
+  DEFAULT_FRUIT_COUNT,
+  EXPAND_FRUIT_COUNT,
+  clampFruitCount,
+  isGenerationJob,
+} from "../types";
 import { getErrorMessage } from "../lib/errors";
 import { normalizePhaseFruits } from "../lib/fruit";
 import { PhaseColumn } from "./PhaseColumn";
+import { PhaseGraph } from "./PhaseGraph";
 import { PromptBar } from "./PromptBar";
 import { PanZoom } from "./PanZoom";
 import { generateFinalReport, estimateContextTokens } from "../services/llm";
@@ -12,24 +18,6 @@ import { Spinner } from "./Spinner";
 import { useGeneration } from "../hooks/useGeneration";
 import { useBoardActions } from "../hooks/useBoardActions";
 
-const PhaseArrow = () => (
-  <svg
-    width="36"
-    height="24"
-    viewBox="0 0 36 24"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path
-      d="M4 12H28M22 6L30 12L22 18"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 interface BoardViewProps {
   board: Board;
   llmConfig: LLMConfig;
@@ -37,8 +25,6 @@ interface BoardViewProps {
   onBack: () => void;
   onOpenSettings: () => void;
   onForkPhase?: (phaseIndex: number) => void;
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
 }
 
 export function BoardView({
@@ -48,8 +34,6 @@ export function BoardView({
   onBack,
   onOpenSettings,
   onForkPhase,
-  theme,
-  onToggleTheme,
 }: BoardViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [generatingPhaseId, setGeneratingPhaseId] = useState<string | null>(
@@ -68,6 +52,12 @@ export function BoardView({
   const [finalReport, setFinalReport] = useState<string | null>(null);
   const [isFinalizing, setIsFinalizing] = useState(false);
   const [isRegeneratingReport, setIsRegeneratingReport] = useState(false);
+
+  // Objective expands on focus
+  const [isObjFocused, setIsObjFocused] = useState(false);
+
+  // Ideas to request for Start / Next Phase / retry (shared with PromptBar + canvas CTA)
+  const [fruitCount, setFruitCount] = useState(DEFAULT_FRUIT_COUNT);
 
   const generation = useGeneration({ board, llmConfig, onUpdateBoard });
 
@@ -205,6 +195,13 @@ export function BoardView({
   const phases = board.phases.map(normalizePhaseFruits);
   const latestPhase = phases[phases.length - 1];
 
+  // Show the visual "Next Phase" (with connecting arrow) only when safe
+  const showNextPhaseCta =
+    phases.length > 0 &&
+    !generation.isGenerating &&
+    !isExpandGenerating &&
+    !isFinalizing;
+
   // Collect classified fruits from all phases for context
   const { moreIdeas, excludeIdeas, normalIdeas } = useMemo(() => {
     const more: string[] = [];
@@ -224,12 +221,12 @@ export function BoardView({
 
   // addNewPhase logic moved to useGeneration hook for better separation and pending state support
 
-  const handleFirstPrompt = (text: string) => {
-    generation.startInitialGeneration(text);
+  const handleFirstPrompt = (text: string, count = fruitCount) => {
+    generation.startInitialGeneration(text, clampFruitCount(count));
   };
 
-  const handleNextPhase = (extraGuidance = "") => {
-    generation.startNextPhase(extraGuidance);
+  const handleNextPhase = (extraGuidance = "", count = fruitCount) => {
+    generation.startNextPhase(extraGuidance, clampFruitCount(count));
   };
 
   const handleExpand = async () => {
@@ -254,7 +251,7 @@ export function BoardView({
             extraGuidance:
               "Generate additional diverse fruits for the current phase.",
             focuses: currentBoard.focuses || [],
-            count: 6,
+            count: EXPAND_FRUIT_COUNT,
           },
         }),
       });
@@ -468,13 +465,6 @@ export function BoardView({
         </div>
 
         <div className="board-header-right">
-          <button
-            className="ghost-btn"
-            onClick={onToggleTheme}
-            title="Toggle light/dark theme"
-          >
-            {theme === "light" ? "☾" : "☀︎"}
-          </button>
           {phases.length > 0 && (
             <button onClick={clearPhases} className="ghost-btn danger">
               Clear phases
@@ -494,18 +484,6 @@ export function BoardView({
             </button>
           )}
           <button
-            onClick={() => handleNextPhase()}
-            className="secondary-btn"
-            disabled={
-              generation.isGenerating ||
-              isExpandGenerating ||
-              isFinalizing ||
-              phases.length === 0
-            }
-          >
-            Next Phase
-          </button>
-          <button
             onClick={handleSuggestNextFocus}
             className="secondary-btn"
             disabled={
@@ -516,7 +494,7 @@ export function BoardView({
             }
             title="Get AI suggestions for next focuses"
           >
-            {generation.isSuggesting ? "Thinking..." : "What next?"}
+            {generation.isSuggesting ? "Thinking…" : "What next?"}
           </button>
           <button
             onClick={exportBoard}
@@ -547,10 +525,13 @@ export function BoardView({
           {board.objective && (
             <div className="objective-bar">
               <span className="obj-label">Objective:</span>
-              <input
-                className="obj-input"
+              <textarea
+                className={`obj-input ${isObjFocused ? 'expanded' : ''}`}
                 value={board.objective}
                 onChange={(e) => updateObjective(e.target.value)}
+                onFocus={() => setIsObjFocused(true)}
+                onBlur={() => setIsObjFocused(false)}
+                rows={isObjFocused ? 3 : 1}
                 disabled={
                   generation.isGenerating || isExpandGenerating || isFinalizing
                 }
@@ -585,43 +566,44 @@ export function BoardView({
         {phases.length === 0 ? (
           generation.isGenerating ? (
             <div className="empty-canvas loading">
-              <div className="loading-state">
-                <Spinner size={32} />
-                <p>Generating your first branch of ideas…</p>
-                <p className="hint">
-                  Talking to the LLM — this can take a few seconds.
-                </p>
+              <div className="llm-loading-block llm-loading-block--hero">
+                <Spinner size={28} />
+                <p className="llm-loading-title">Generating first branch…</p>
+                <p className="llm-loading-hint">Usually a few seconds</p>
               </div>
             </div>
           ) : (
             <div className="empty-canvas">
               <div>
-                <p>Enter a goal below and press Start (or Enter).</p>
+                <p>Describe your goal and press Start.</p>
                 <p className="hint">
-                  The LLM will create the first branch with 10 fruits.
+                  The LLM will generate the first branch of ideas.
                 </p>
               </div>
             </div>
           )
         ) : (
           <PanZoom className="canvas">
-            <div className="phases-row">
-              {phases.flatMap((phase, idx) => {
-                const elems: React.ReactNode[] = [
+            <PhaseGraph
+              phases={phases}
+              showNextPhaseCta={showNextPhaseCta}
+              nextPhaseTitle={`Add next phase (${fruitCount} ideas)`}
+              onNextPhase={() => handleNextPhase("", fruitCount)}
+              onPhasePositionChange={(phaseId, position) =>
+                boardActions.updatePhasePosition(phaseId, position)
+              }
+              renderPhase={(phase, idx) => {
+                const isLast = idx === phases.length - 1;
+                return (
                   <PhaseColumn
-                    key={phase.id}
                     phase={phase}
                     index={idx}
                     onStatusChange={handleStatusChange}
-                    onExpand={
-                      idx === phases.length - 1 ? handleExpand : undefined
-                    }
+                    onExpand={isLast ? handleExpand : undefined}
                     isGenerating={generatingPhaseId === phase.id}
                     onDelete={() => deletePhase(idx)}
                     canDelete={idx > 0}
-                    onFinalize={
-                      idx === phases.length - 1 ? handleFinalize : undefined
-                    }
+                    onFinalize={isLast ? handleFinalize : undefined}
                     isFinalizing={isFinalizing}
                     onUpdateFruit={(fruitId, title, context) =>
                       boardActions.updateFruit(
@@ -642,14 +624,32 @@ export function BoardView({
                     onReorderFruits={(newFruits) =>
                       boardActions.reorderFruits(phase.id, newFruits)
                     }
+                    onMoveFruit={(
+                      fromPhaseId,
+                      fruitId,
+                      toPhaseId,
+                      targetIndex,
+                    ) =>
+                      boardActions.moveFruit(
+                        fromPhaseId,
+                        fruitId,
+                        toPhaseId,
+                        targetIndex,
+                      )
+                    }
                     onFork={() => boardActions.forkPhase(idx)}
                     onMoveToLastPhase={
-                      idx < phases.length - 1
+                      !isLast
                         ? (fruitId) =>
-                            boardActions.moveFruitToLastPhase(phase.id, fruitId)
+                            boardActions.moveFruitToLastPhase(
+                              phase.id,
+                              fruitId,
+                            )
                         : undefined
                     }
-                    onRetry={() => generation.retryGeneration(phase.id)}
+                    onRetry={() =>
+                      generation.retryGeneration(phase.id, fruitCount)
+                    }
                     onStop={
                       phase.isPending && phase.jobId
                         ? () => generation.stopGeneration(phase.id)
@@ -662,18 +662,10 @@ export function BoardView({
                     isAnyGenerating={
                       generation.isGenerating || isExpandGenerating
                     }
-                  />,
-                ];
-                if (idx < phases.length - 1) {
-                  elems.push(
-                    <div key={`${phase.id}-arrow`} className="phase-arrow">
-                      <PhaseArrow />
-                    </div>,
-                  );
-                }
-                return elems;
-              })}
-            </div>
+                  />
+                );
+              }}
+            />
           </PanZoom>
         )}
         {isFinalizing && phases.length > 0 && (
@@ -699,8 +691,9 @@ export function BoardView({
             </div>
             <div className="drawer-content">
               {generation.isSuggesting ? (
-                <div style={{ padding: "20px", textAlign: "center" }}>
-                  <Spinner size={20} /> Thinking...
+                <div className="loading-state" style={{ padding: "28px 16px" }}>
+                  <Spinner size={22} />
+                  <p>Thinking of good focuses…</p>
                 </div>
               ) : generation.suggestedFocuses.length > 0 ? (
                 generation.suggestedFocuses.map((focus, i) => (
@@ -747,6 +740,8 @@ export function BoardView({
         isGenerating={generation.isGenerating || isExpandGenerating}
         disabled={false}
         contextTokens={estimateContextTokens(board)}
+        fruitCount={fruitCount}
+        onFruitCountChange={setFruitCount}
         placeholder={
           phases.length === 0
             ? 'Describe your goal or topic (e.g. "Features for a writing productivity tool")'

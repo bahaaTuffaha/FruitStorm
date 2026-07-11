@@ -300,8 +300,9 @@ export function FinalReportModal({ open, onClose, report, board, onRegenerate, i
       <div className="final-report">
         {isLoading ? (
           <div className="loading-state" style={{ padding: '60px 20px', textAlign: 'center' }}>
-            <Spinner size={32} />
-            <p style={{ marginTop: 16 }}>Regenerating report…</p>
+            <Spinner size={36} />
+            <p>Regenerating report…</p>
+            <p className="hint">Talking to the LLM</p>
           </div>
         ) : (
           <>

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { Board, Fruit, FruitStatus } from "../types";
+import type { Board, Fruit, FruitStatus, PhasePosition } from "../types";
 import { fruitDisplayTitle } from "../lib/fruit";
 
 interface UseBoardActionsProps {
@@ -129,6 +129,51 @@ export function useBoardActions({
     [board, onUpdateBoard],
   );
 
+  const moveFruit = useCallback(
+    (
+      fromPhaseId: string,
+      fruitId: string,
+      toPhaseId: string,
+      targetIndex?: number
+    ) => {
+      if (fromPhaseId === toPhaseId) return;
+
+      const fromPhase = board.phases.find((p) => p.id === fromPhaseId);
+      const toPhase = board.phases.find((p) => p.id === toPhaseId);
+      if (!fromPhase || !toPhase) return;
+
+      const fruit = fromPhase.fruits.find((f) => f.id === fruitId);
+      if (!fruit) return;
+
+      // Remove from source
+      const updatedPhases = board.phases.map((p) => {
+        if (p.id === fromPhaseId) {
+          return { ...p, fruits: p.fruits.filter((f) => f.id !== fruitId) };
+        }
+        return p;
+      });
+
+      // Find the (possibly updated) target and insert
+      const targetIdx = updatedPhases.findIndex((p) => p.id === toPhaseId);
+      if (targetIdx === -1) return;
+
+      const targetFruits = [...updatedPhases[targetIdx].fruits];
+      let insertAt = targetIndex ?? targetFruits.length;
+      if (insertAt < 0) insertAt = 0;
+      if (insertAt > targetFruits.length) insertAt = targetFruits.length;
+
+      targetFruits.splice(insertAt, 0, fruit);
+
+      updatedPhases[targetIdx] = {
+        ...updatedPhases[targetIdx],
+        fruits: targetFruits,
+      };
+
+      onUpdateBoard({ ...board, phases: updatedPhases });
+    },
+    [board, onUpdateBoard]
+  );
+
   const clearPhases = useCallback(() => {
     onUpdateBoard({ ...board, phases: [] });
   }, [board, onUpdateBoard]);
@@ -155,6 +200,17 @@ export function useBoardActions({
     [onForkPhase],
   );
 
+  const updatePhasePosition = useCallback(
+    (phaseId: string, position: PhasePosition) => {
+      const current = board;
+      const updatedPhases = current.phases.map((p) =>
+        p.id === phaseId ? { ...p, position } : p,
+      );
+      onUpdateBoard({ ...current, phases: updatedPhases });
+    },
+    [board, onUpdateBoard],
+  );
+
   return {
     updateFruitStatus,
     updateFruit,
@@ -162,9 +218,11 @@ export function useBoardActions({
     addFruit,
     reorderFruits,
     moveFruitToLastPhase,
+    moveFruit,
     clearPhases,
     deletePhase,
     updateObjective,
     forkPhase,
+    updatePhasePosition,
   };
 }
