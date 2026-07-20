@@ -53,9 +53,11 @@ export function PhaseColumn({
   elapsedMs,
   isAnyGenerating = false,
 }: PhaseColumnProps) {
-  const moreCount = phase.fruits.filter((f) => f.status === "more").length;
+  const moreCount = phase.fruits.filter(
+    (fruit) => fruit.status === "more",
+  ).length;
   const excludeCount = phase.fruits.filter(
-    (f) => f.status === "exclude",
+    (fruit) => fruit.status === "exclude",
   ).length;
 
   const isPending = phase.isPending;

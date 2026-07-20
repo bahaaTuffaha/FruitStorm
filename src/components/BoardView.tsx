@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Board, FruitStatus, GeneratedFruit, LLMConfig } from "../types";
 import {
   DEFAULT_FRUIT_COUNT,
@@ -17,11 +17,12 @@ import { FinalReportModal } from "./FinalReportModal";
 import { Spinner } from "./Spinner";
 import { useGeneration } from "../hooks/useGeneration";
 import { useBoardActions } from "../hooks/useBoardActions";
+import { useDraftField } from "../hooks/useDraftField";
 
 interface BoardViewProps {
   board: Board;
   llmConfig: LLMConfig;
-  onUpdateBoard: (updated: Board) => void;
+  onUpdateBoard: (updated: Board, options?: { immediate?: boolean }) => void;
   onBack: () => void;
   onOpenSettings: () => void;
   onForkPhase?: (phaseIndex: number) => void;
@@ -77,6 +78,22 @@ export function BoardView({
     boardRef.current = board;
   }, [board]);
 
+  // Title / objective: local draft → save on blur only (not every keystroke)
+  const titleField = useDraftField(
+    board.title,
+    (next) => {
+      void onUpdateBoard({ ...boardRef.current, title: next });
+    },
+    board.id,
+  );
+  const objectiveField = useDraftField(
+    board.objective,
+    (next) => {
+      void onUpdateBoard({ ...boardRef.current, objective: next });
+    },
+    board.id,
+  );
+
   // Ref for expand poller to support resume after refresh
   const expandPollerRef = useRef<number | null>(null);
 
@@ -101,7 +118,7 @@ export function BoardView({
 
     const tick = async () => {
       try {
-        const res = await fetch(`/api/generations/${jobId}`);
+        const res = await fetch(`/api/generations/${jobId}`, { credentials: 'include' });
         if (!res.ok) return;
 
         const data: unknown = await res.json();
@@ -122,23 +139,25 @@ export function BoardView({
           // (updatePhase in useGeneration) and prevents stale board snapshots
           // from boardActions (which close over `board` from render time).
           const current = boardRef.current;
-          const newFruits = data.fruits.map((gf: GeneratedFruit, i: number) => ({
-            id: `${phaseId}-f-${Date.now()}-${i}`,
-            title: gf.title,
-            context: gf.context || "",
-            status: "normal" as const,
-          }));
+          const newFruits = data.fruits.map(
+            (generatedFruit: GeneratedFruit, index: number) => ({
+              id: `${phaseId}-f-${Date.now()}-${index}`,
+              title: generatedFruit.title,
+              context: generatedFruit.context || "",
+              status: "normal" as const,
+            }),
+          );
           onUpdateBoard({
             ...current,
-            phases: current.phases.map((p) =>
-              p.id === phaseId
+            phases: current.phases.map((phase) =>
+              phase.id === phaseId
                 ? {
-                    ...p,
-                    fruits: [...p.fruits, ...newFruits],
+                    ...phase,
+                    fruits: [...phase.fruits, ...newFruits],
                     expandJobId: undefined,
                     expandDurationMs: data.durationMs,
                   }
-                : p,
+                : phase,
             ),
           });
           setGeneratingPhaseId(null);
@@ -149,8 +168,10 @@ export function BoardView({
           const current = boardRef.current;
           onUpdateBoard({
             ...current,
-            phases: current.phases.map((p) =>
-              p.id === phaseId ? { ...p, expandJobId: undefined } : p,
+            phases: current.phases.map((phase) =>
+              phase.id === phaseId
+                ? { ...phase, expandJobId: undefined }
+                : phase,
             ),
           });
           setGeneratingPhaseId(null);
@@ -209,10 +230,10 @@ export function BoardView({
     const normal: string[] = [];
 
     phases.forEach((phase) => {
-      phase.fruits.forEach((f) => {
-        const label = `${f.title}${f.context ? " — " + f.context : ""}`;
-        if (f.status === "more") more.push(label);
-        else if (f.status === "exclude") exclude.push(label);
+      phase.fruits.forEach((fruit) => {
+        const label = `${fruit.title}${fruit.context ? " — " + fruit.context : ""}`;
+        if (fruit.status === "more") more.push(label);
+        else if (fruit.status === "exclude") exclude.push(label);
         else normal.push(label);
       });
     });
@@ -240,6 +261,7 @@ export function BoardView({
     try {
       const res = await fetch("/api/generations", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           llmConfig,
@@ -264,8 +286,10 @@ export function BoardView({
       // We only clear it when the *poller* observes the server job become 'completed'.
       onUpdateBoard({
         ...currentBoard,
-        phases: currentBoard.phases.map((p) =>
-          p.id === targetPhase.id ? { ...p, expandJobId: jobId } : p,
+        phases: currentBoard.phases.map((phase) =>
+          phase.id === targetPhase.id
+            ? { ...phase, expandJobId: jobId }
+            : phase,
         ),
       });
 
@@ -332,8 +356,8 @@ export function BoardView({
 
   const handleStatusChange = (fruitId: string, status: FruitStatus) => {
     // Find which phase owns the fruit
-    const phase = board.phases.find((p) =>
-      p.fruits.some((f) => f.id === fruitId),
+    const phase = board.phases.find((phase) =>
+      phase.fruits.some((fruit) => fruit.id === fruitId),
     );
     if (phase) {
       boardActions.updateFruitStatus(phase.id, fruitId, status);
@@ -361,10 +385,6 @@ export function BoardView({
     setError(null);
   };
 
-  const updateObjective = (newObjective: string) => {
-    boardActions.updateObjective(newObjective);
-  };
-
   // Fruit and phase mutation logic lives in useBoardActions hook for readability.
 
   // regenerateFruit logic is now in the useGeneration hook
@@ -376,49 +396,6 @@ export function BoardView({
 
   const addSuggestedFocus = (focus: string) => {
     generation.addSuggestedFocus(focus);
-  };
-
-  const exportBoard = () => {
-    const dataStr = JSON.stringify(board, null, 2);
-    const blob = new Blob([dataStr], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${board.title.replace(/[^a-z0-9]/gi, "_")}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
-  const importBoard = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const imported = JSON.parse(event.target?.result as string);
-        // Create as new board data - parent will handle via create
-        const newBoard: Board = {
-          ...imported,
-          id: `board-${Date.now()}`,
-          title: imported.title
-            ? `${imported.title} (Imported)`
-            : "Imported Board",
-          createdAt: Date.now(),
-        };
-        // For simplicity, we alert and copy to clipboard or just log
-        // In full app, we'd call a onImport function
-        onUpdateBoard(newBoard); // This will fail if not existing, but for demo
-        alert(
-          "Imported board data (basic support). For full import to new board, use the Boards list in future versions.",
-        );
-      } catch (err) {
-        alert("Failed to import JSON");
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
   };
 
   const removeFocus = (index: number) => {
@@ -446,10 +423,10 @@ export function BoardView({
           <div className="board-title-wrap">
             <input
               className="board-title-input"
-              value={board.title}
-              onChange={(e) =>
-                onUpdateBoard({ ...board, title: e.target.value })
-              }
+              value={titleField.value}
+              onChange={(e) => titleField.onChange(e.target.value)}
+              onFocus={titleField.onFocus}
+              onBlur={titleField.onBlur}
               disabled={
                 generation.isGenerating || isExpandGenerating || isFinalizing
               }
@@ -496,41 +473,28 @@ export function BoardView({
           >
             {generation.isSuggesting ? "Thinking…" : "What next?"}
           </button>
-          <button
-            onClick={exportBoard}
-            className="ghost-btn"
-            title="Export this board as JSON"
-          >
-            Export
-          </button>
-          <button
-            onClick={() => document.getElementById("import-input")?.click()}
-            className="ghost-btn"
-            title="Import board JSON"
-          >
-            Import
-          </button>
-          <input
-            id="import-input"
-            type="file"
-            accept=".json"
-            onChange={importBoard}
-            style={{ display: "none" }}
-          />
         </div>
       </header>
 
-      {(board.objective || (board.focuses && board.focuses.length > 0)) && (
+      {(board.objective ||
+        objectiveField.value ||
+        (board.focuses && board.focuses.length > 0)) && (
         <div className="objective-section">
-          {board.objective && (
+          {(board.objective || objectiveField.value) && (
             <div className="objective-bar">
               <span className="obj-label">Objective:</span>
               <textarea
                 className={`obj-input ${isObjFocused ? 'expanded' : ''}`}
-                value={board.objective}
-                onChange={(e) => updateObjective(e.target.value)}
-                onFocus={() => setIsObjFocused(true)}
-                onBlur={() => setIsObjFocused(false)}
+                value={objectiveField.value}
+                onChange={(e) => objectiveField.onChange(e.target.value)}
+                onFocus={() => {
+                  setIsObjFocused(true);
+                  objectiveField.onFocus();
+                }}
+                onBlur={() => {
+                  setIsObjFocused(false);
+                  objectiveField.onBlur();
+                }}
                 rows={isObjFocused ? 3 : 1}
                 disabled={
                   generation.isGenerating || isExpandGenerating || isFinalizing

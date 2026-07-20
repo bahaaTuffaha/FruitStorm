@@ -37,6 +37,13 @@ export const PHASE_NODE_WIDTH = 300;
 export const PHASE_NODE_GAP = 88;
 export const PHASE_NODE_DEFAULT_Y = 24;
 
+/**
+ * Board brainstorm mode:
+ * - `phases` — guided funnel; more/exclude steer the next phase (classic Fruitstorm).
+ * - `explore` — open idea pool; generate unique ideas only; marks are personal notes.
+ */
+export type BoardMode = 'phases' | 'explore';
+
 export interface Board {
   id: string;
   title: string;
@@ -44,6 +51,18 @@ export interface Board {
   focuses: string[]; // persistent additional focuses / instructions (shown under objective)
   phases: Phase[];
   createdAt: number;
+  /** Defaults to `phases` for boards created before modes existed. */
+  mode?: BoardMode;
+}
+
+export type UserRole = 'admin' | 'user';
+
+export interface UserPublic {
+  id: string;
+  username: string;
+  role: UserRole;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface LLMConfig {
@@ -89,6 +108,10 @@ export interface PhaseGenerationParams {
   extraGuidance?: string;
   focuses?: string[];
   count?: number;
+  /** When `explore`, ignore preference steering and force unique ideas. */
+  mode?: BoardMode;
+  /** Titles already on the board (explore mode dedupe). */
+  existingTitles?: string[];
 }
 
 export interface FruitAlternativeParams {

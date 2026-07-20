@@ -18,6 +18,8 @@ interface PromptBarProps {
   contextTokens?: number;
   fruitCount?: number;
   onFruitCountChange?: (count: number) => void;
+  /** Label for the secondary generate action when phases/pool exist */
+  nextActionLabel?: string;
 }
 
 export function PromptBar({
@@ -31,6 +33,7 @@ export function PromptBar({
   contextTokens,
   fruitCount: controlledCount,
   onFruitCountChange,
+  nextActionLabel = 'Next Phase',
 }: PromptBarProps) {
   const [value, setValue] = useState('');
   const [internalCount, setInternalCount] = useState(DEFAULT_FRUIT_COUNT);
@@ -155,7 +158,7 @@ export function PromptBar({
               onClick={doNextPhase}
               disabled={disabled || isGenerating}
             >
-              {isGenerating ? 'Working…' : 'Next Phase'}
+              {isGenerating ? 'Working…' : nextActionLabel}
             </button>
           </>
         )}

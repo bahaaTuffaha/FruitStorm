@@ -29,11 +29,11 @@ export function LLMSettings({ open, onClose, config, onSave }: LLMSettingsProps)
     setTestResult(null);
   };
 
-  const applyPreset = (p: (typeof PRESETS)[number]) => {
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
     update({
-      baseURL: p.baseURL,
-      model: p.model,
-      apiKey: p.apiKey,
+      baseURL: preset.baseURL,
+      model: preset.model,
+      apiKey: preset.apiKey,
     });
   };
 
@@ -78,9 +78,14 @@ export function LLMSettings({ open, onClose, config, onSave }: LLMSettingsProps)
         <div className="presets">
           <div className="section-label">Quick presets (local + cloud)</div>
           <div className="preset-buttons">
-            {PRESETS.map((p) => (
-              <button key={p.label} type="button" onClick={() => applyPreset(p)} className="preset-btn">
-                {p.label}
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className="preset-btn"
+              >
+                {preset.label}
               </button>
             ))}
           </div>

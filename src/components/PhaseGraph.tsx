@@ -38,8 +38,8 @@ function readPanZoomScale(el: HTMLElement | null): number {
   const t = content.style.transform || '';
   const m = t.match(/scale\(([^)]+)\)/);
   if (m) {
-    const s = parseFloat(m[1]);
-    if (Number.isFinite(s) && s > 0) return s;
+    const scale = parseFloat(m[1]);
+    if (Number.isFinite(scale) && scale > 0) return scale;
   }
   // Fallback via layout ratio
   if (content.offsetWidth > 0) {
@@ -103,28 +103,31 @@ export function PhaseGraph({
     return () => ro.disconnect();
   }, [phases, showNextPhaseCta, measure, dragPos]);
 
-  const phaseIdsKey = phases.map((p) => p.id).join('|');
+  const phaseIdsKey = phases.map((phase) => phase.id).join('|');
 
   useEffect(() => {
     // Drop overrides for removed phases, or once persisted position matches.
-    setDragPos((prev) => {
+    setDragPos((previous) => {
       let changed = false;
       const next: Record<string, PhasePosition> = {};
-      for (const p of phases) {
-        const live = prev[p.id];
+      for (const phase of phases) {
+        const live = previous[phase.id];
         if (!live) continue;
         if (
-          p.position &&
-          p.position.x === live.x &&
-          p.position.y === live.y
+          phase.position &&
+          phase.position.x === live.x &&
+          phase.position.y === live.y
         ) {
           changed = true;
           continue; // synced — drop override
         }
-        next[p.id] = live;
+        next[phase.id] = live;
       }
-      if (!changed && Object.keys(next).length === Object.keys(prev).length) {
-        return prev;
+      if (
+        !changed &&
+        Object.keys(next).length === Object.keys(previous).length
+      ) {
+        return previous;
       }
       return next;
     });
@@ -136,8 +139,10 @@ export function PhaseGraph({
       if (!phase) return { x: 0, y: 0 };
       if (dragPos[phase.id]) return dragPos[phase.id];
       return resolvePhasePosition(
-        phases.map((p) =>
-          dragPos[p.id] ? { ...p, position: dragPos[p.id] } : p,
+        phases.map((item) =>
+          dragPos[item.id]
+            ? { ...item, position: dragPos[item.id] }
+            : item,
         ),
         index,
       );
@@ -180,14 +185,17 @@ export function PhaseGraph({
     const list: { key: string; d: string; x2: number; y2: number }[] = [];
 
     for (let i = 0; i < phases.length - 1; i++) {
-      const a = getPos(i);
-      const b = getPos(i + 1);
-      const sa = sizes[phases[i].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
-      const sb = sizes[phases[i + 1].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
-      const x1 = a.x + sa.w;
-      const y1 = a.y + sa.h / 2;
-      const x2 = b.x;
-      const y2 = b.y + sb.h / 2;
+      const fromPosition = getPos(i);
+      const toPosition = getPos(i + 1);
+      const fromSize = sizes[phases[i].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
+      const toSize = sizes[phases[i + 1].id] ?? {
+        w: PHASE_NODE_WIDTH,
+        h: 200,
+      };
+      const x1 = fromPosition.x + fromSize.w;
+      const y1 = fromPosition.y + fromSize.h / 2;
+      const x2 = toPosition.x;
+      const y2 = toPosition.y + toSize.h / 2;
       list.push({
         key: `${phases[i].id}->${phases[i + 1].id}`,
         d: edgePath(x1, y1, x2, y2),

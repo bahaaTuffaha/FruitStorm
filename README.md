@@ -84,7 +84,7 @@ Works with **local LLMs** (Ollama, LM Studio) and **remote** OpenAI-compatible p
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 18+
+- [Node.js](https://nodejs.org/) 22+ (uses built-in `node:sqlite`)
 - A running LLM server (e.g. [Ollama](https://ollama.com/) on `http://localhost:11434`)
 
 ### Run locally
@@ -99,11 +99,13 @@ npm run dev
 | Service | URL |
 |---------|-----|
 | **Frontend** (Vite) | http://localhost:5173 |
-| **Job server** (Express) | http://localhost:3456 |
+| **API + jobs** (Express) | http://localhost:3456 |
 
-Open **http://localhost:5173**, create a board, and hit **Start**.
+Open **http://localhost:5173**. On a **fresh install** you’ll be asked to **create the first admin** (Open WebUI–style) — choose your own username and password. No default credentials are shipped.
 
-> **Note:** The companion server is required for all LLM generation (new phases, expand, and fruit alternatives). `npm run dev` starts both via `concurrently`.
+Optional headless bootstrap (Docker/K8s only): set **both** `ADMIN_USERNAME` and `ADMIN_PASSWORD` (password ≥ 8 chars). If either is missing, use the UI setup.
+
+> **Note:** The API server is required for auth, board storage, and LLM generation. `npm run dev` starts Vite + Express via `concurrently`.
 
 ### Other scripts
 
@@ -129,17 +131,20 @@ docker build -t fruitstorm .
 docker run --rm -p 3456:3456 fruitstorm
 ```
 
-Open **http://localhost:3456**.
+Open **http://localhost:3456** and sign in.
 
 | Env | Default | Meaning |
 |-----|---------|---------|
 | `PORT` | `3456` | Container listen port (host map with `-p`) |
 | `HOST` | `0.0.0.0` | Bind address inside the container |
 | `NODE_ENV` | `production` | Enables static file serving from `dist/` |
+| `DATA_DIR` | `/app/data` | SQLite DB directory (compose mounts a volume here) |
+| `ADMIN_USERNAME` | _(unset)_ | Optional headless admin — only with `ADMIN_PASSWORD` |
+| `ADMIN_PASSWORD` | _(unset)_ | Optional headless admin — min 8 chars; no defaults |
 
-**Local LLMs (Ollama / LM Studio):** the browser calls your LLM base URL directly. Keep using `http://localhost:11434/v1` (etc.) in settings when the model runs on the host — no special Docker networking required for that path.
+**Local LLMs (Ollama / LM Studio) from Docker:** generation jobs run **inside the container**. Prefer `http://host.docker.internal:1234/v1` (compose includes `host-gateway`). The browser “Test connection” may still fail with that hostname — try a real phase generate, or use a LAN IP both browser and container can reach.
 
-**Remote APIs:** the container needs outbound HTTPS so the server can reach OpenAI-compatible providers during generation jobs.
+**Remote APIs:** the container needs outbound HTTPS for OpenAI-compatible providers during generation jobs.
 
 ---
 

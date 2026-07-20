@@ -68,6 +68,27 @@ User wants to EXCLUDE: ${exclude.join(', ') || 'none'}
 Respond ONLY with JSON: {"title": "...", "context": "..." }`;
 }
 
+export const EXPLORE_SYSTEM_PROMPT = `You are an expert brainstorming facilitator for open-ended idea exploration.
+
+You MUST respond with ONLY a single valid JSON object. Nothing else. No explanations, no thinking, no markdown.
+
+Exact required format:
+{
+  "fruits": [
+    { "title": "Short 3-6 word title", "context": "One sentence explaining the idea." },
+    ...
+  ]
+}
+
+STRICT RULES:
+- Output must start with { and end with }
+- "title" must be 3 to 6 words maximum. Very concise.
+- "context" must be ONE single line / sentence (max ~18 words).
+- No extra text before or after the JSON.
+- Every idea must be unique and non-redundant with the existing ideas list.
+- Do NOT refine or bias toward any "liked" ideas — this is pure divergent generation.
+- Cover varied angles when possible (product, process, people, risk, creative twist, etc.).`;
+
 export function buildFruitsUserPrompt(params: {
   goal: string;
   focuses: string[];
@@ -76,6 +97,8 @@ export function buildFruitsUserPrompt(params: {
   exclude: string[];
   normal: string[];
   count: number;
+  mode?: 'phases' | 'explore';
+  existingTitles?: string[];
 }): string {
   const {
     goal,
@@ -85,11 +108,31 @@ export function buildFruitsUserPrompt(params: {
     exclude,
     normal,
     count,
+    mode = 'phases',
+    existingTitles = [],
   } = params;
+
+  if (mode === 'explore') {
+    return [
+      `OVERALL GOAL / OBJECTIVE:\n${goal}`,
+      focuses.length
+        ? `\nADDITIONAL FOCUSES (soft constraints only):\n${focuses.map((focus) => `- ${focus}`).join('\n')}`
+        : '',
+      extraGuidance
+        ? `\nADDITIONAL INSTRUCTION FOR THIS GENERATION:\n${extraGuidance}`
+        : '',
+      existingTitles.length
+        ? `\nEXISTING IDEAS (do not repeat or closely rephrase these):\n${existingTitles.map((title) => `- ${title}`).join('\n')}`
+        : '\nEXISTING IDEAS:\n(none yet)',
+      `\nGenerate exactly ${count} brand-new, unique fruits. Each needs a short "title" (3-6 words) and one sentence "context".`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
 
   return [
     `OVERALL GOAL / OBJECTIVE:\n${goal}`,
-    focuses.length ? `\nADDITIONAL FOCUSES:\n${focuses.map(f => `- ${f}`).join('\n')}` : '',
+    focuses.length ? `\nADDITIONAL FOCUSES:\n${focuses.map((focus) => `- ${focus}`).join('\n')}` : '',
     extraGuidance ? `\nADDITIONAL INSTRUCTION FOR THIS GENERATION:\n${extraGuidance}` : '',
     `\nMARKED "MORE" (expand these directions):\n${more.length ? more.join('\n') : '(none)'}`,
     `\nMARKED "EXCLUDE" (avoid anything similar to these):\n${exclude.length ? exclude.join('\n') : '(none)'}`,
