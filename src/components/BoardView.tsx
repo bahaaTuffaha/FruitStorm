@@ -18,6 +18,7 @@ import { Spinner } from "./Spinner";
 import { useGeneration } from "../hooks/useGeneration";
 import { useBoardActions } from "../hooks/useBoardActions";
 import { useDraftField } from "../hooks/useDraftField";
+import { useFruitDetail } from "../hooks/useFruitDetail";
 
 interface BoardViewProps {
   board: Board;
@@ -67,6 +68,8 @@ export function BoardView({
     onUpdateBoard,
     onForkPhase,
   });
+
+  const fruitDetail = useFruitDetail({ board, llmConfig, onUpdateBoard });
 
   // Expand uses its own state + poller, but we treat it as "generating" for disabling
   // other actions (consistent with phase generation).
@@ -556,6 +559,14 @@ export function BoardView({
               onPhasePositionChange={(phaseId, position) =>
                 boardActions.updatePhasePosition(phaseId, position)
               }
+              fruitDetail={{
+                detailElapsedMs: fruitDetail.detailElapsedMs,
+                onRegenerate: fruitDetail.regenerateFruitDetail,
+                onContinue: fruitDetail.continueFruitDetail,
+                onClose: fruitDetail.closeFruitDetail,
+                onBodyCommit: fruitDetail.updateFruitDetailBody,
+                onPositionChange: fruitDetail.updateFruitDetailPosition,
+              }}
               renderPhase={(phase, idx) => {
                 const isLast = idx === phases.length - 1;
                 return (
@@ -610,6 +621,9 @@ export function BoardView({
                               fruitId,
                             )
                         : undefined
+                    }
+                    onExpandFruitDetail={(fruitId) =>
+                      fruitDetail.openFruitDetail(phase.id, fruitId)
                     }
                     onRetry={() =>
                       generation.retryGeneration(phase.id, fruitCount)

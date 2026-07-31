@@ -6,13 +6,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type {
   FruitAlternativeParams,
+  FruitDetailParams,
   GenerationJob,
   GenerationTask,
   LLMConfig,
   PhaseGenerationParams,
 } from '../src/types';
 import { clampFruitCount } from '../src/types';
-import { generateFruits, regenerateSingleFruit } from '../src/services/llm/index';
+import {
+  generateFruits,
+  generateFruitDetail,
+  regenerateSingleFruit,
+} from '../src/services/llm/index';
 import { getErrorMessage, isAbortError, isCancelledError } from '../src/lib/errors';
 import { initDb } from './db';
 import { requireAuth, type AuthedRequest } from './auth-middleware';
@@ -43,7 +48,10 @@ app.use('/api/users', usersRouter);
 app.use('/api/boards', boardsRouter);
 
 // --- Background generation (auth required) ---
-type JobParams = PhaseGenerationParams | FruitAlternativeParams;
+type JobParams =
+  | PhaseGenerationParams
+  | FruitAlternativeParams
+  | FruitDetailParams;
 
 const jobs = new Map<string, GenerationJob>();
 const abortControllers = new Map<string, AbortController>();
@@ -98,6 +106,20 @@ async function runJob(
       if (isJobCancelled(jobId)) return;
       console.log(`[fruitstorm-server] Job ${jobId} completed (alternative)`);
       patchJob(jobId, { status: 'completed', alternative });
+    } else if (task === 'fruit-detail') {
+      const detailParams = params as FruitDetailParams;
+      const detail = await generateFruitDetail(
+        llmConfig,
+        detailParams.goal,
+        detailParams.focuses ?? [],
+        detailParams.fruit,
+        detailParams.detailMode,
+        detailParams.existingBody,
+        controller.signal,
+      );
+      if (isJobCancelled(jobId)) return;
+      console.log(`[fruitstorm-server] Job ${jobId} completed (fruit-detail)`);
+      patchJob(jobId, { status: 'completed', detail });
     } else {
       const phaseParams = params as PhaseGenerationParams;
       const fruits = await generateFruits(
@@ -150,6 +172,13 @@ app.post('/api/generations', requireAuth, (req: AuthedRequest, res) => {
 
   if (!llmConfig || !params?.goal) {
     res.status(400).json({ error: 'llmConfig and params.goal are required' });
+    return;
+  }
+  if (
+    task === 'fruit-detail' &&
+    !(params as FruitDetailParams).fruit?.title
+  ) {
+    res.status(400).json({ error: 'params.fruit.title is required for fruit-detail' });
     return;
   }
 

@@ -1,16 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Board, Fruit, FruitStatus, GeneratedFruit, LLMConfig } from '../types';
+import type {
+  Board,
+  Fruit,
+  FruitStatus,
+  GeneratedFruit,
+  LLMConfig,
+  PhasePosition,
+} from '../types';
 import {
   DEFAULT_FRUIT_COUNT,
+  FRUIT_DETAIL_WIDTH,
   clampFruitCount,
   isGenerationJob,
 } from '../types';
 import { getErrorMessage } from '../lib/errors';
 import { FruitPill } from './FruitPill';
+import { FruitDetailBox } from './FruitDetailBox';
 import { PromptBar } from './PromptBar';
 import { Spinner } from './Spinner';
 import { estimateContextTokens } from '../services/llm';
 import { useDraftField } from '../hooks/useDraftField';
+import { useFruitDetail } from '../hooks/useFruitDetail';
+import {
+  defaultExploreDetailPosition,
+  resolveExpansionPosition,
+} from '../lib/fruitDetailLayout';
 
 interface ExploreBoardViewProps {
   board: Board;
@@ -57,7 +71,20 @@ export function ExploreBoardView({
     board.id,
   );
 
+  const fruitDetail = useFruitDetail({ board, llmConfig, onUpdateBoard });
+  const detailDragRef = useRef<{
+    fruitId: string;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+  const [detailDragPos, setDetailDragPos] = useState<
+    Record<string, PhasePosition>
+  >({});
+
   const pollerRef = useRef<number | null>(null);
+  const poolPhaseId = board.phases[0]?.id;
 
   const pool = board.phases[0];
   const fruits = pool?.fruits ?? [];
@@ -306,6 +333,18 @@ export function ExploreBoardView({
     } as React.CSSProperties;
   }, [fruits.length]);
 
+  const detailCards = useMemo(() => {
+    return fruits
+      .map((fruit, fruitIndex) => {
+        if (!fruit.expansion || !poolPhaseId) return null;
+        const fallback = defaultExploreDetailPosition(fruitIndex);
+        const stored = resolveExpansionPosition(fruit.expansion, fallback);
+        const position = detailDragPos[fruit.id] ?? stored;
+        return { fruit, position };
+      })
+      .filter(Boolean) as Array<{ fruit: Fruit; position: PhasePosition }>;
+  }, [fruits, poolPhaseId, detailDragPos]);
+
   return (
     <div className="board-view explore-board">
       <header className="board-header">
@@ -398,30 +437,155 @@ export function ExploreBoardView({
           </div>
         ) : (
           <>
-            <div className="explore-grid" style={gridStyle}>
-              {fruits.map((fruit) => (
-                <div key={fruit.id} className="explore-node">
-                  <FruitPill
-                    fruit={fruit}
-                    onStatusChange={handleStatusChange}
-                    onUpdateFruit={handleUpdateFruit}
-                    onDelete={handleDeleteFruit}
-                  />
-                </div>
-              ))}
-              {(isGenerating || isPending) && (
-                <div className="explore-node explore-node-loading">
-                  <div className="llm-loading-block">
-                    <Spinner size={22} />
-                    <p className="llm-loading-title">Generating unique ideas…</p>
-                    {elapsedMs != null && (
-                      <p className="llm-loading-hint">
-                        {(elapsedMs / 1000).toFixed(1)}s
-                      </p>
-                    )}
+            <div className="explore-workspace">
+              <div className="explore-grid" style={gridStyle}>
+                {fruits.map((fruit) => (
+                  <div key={fruit.id} className="explore-node">
+                    <FruitPill
+                      fruit={fruit}
+                      onStatusChange={handleStatusChange}
+                      onUpdateFruit={handleUpdateFruit}
+                      onDelete={handleDeleteFruit}
+                      onExpandDetail={
+                        poolPhaseId
+                          ? (fruitId) =>
+                              fruitDetail.openFruitDetail(poolPhaseId, fruitId)
+                          : undefined
+                      }
+                    />
                   </div>
-                </div>
-              )}
+                ))}
+                {(isGenerating || isPending) && (
+                  <div className="explore-node explore-node-loading">
+                    <div className="llm-loading-block">
+                      <Spinner size={22} />
+                      <p className="llm-loading-title">
+                        Generating unique ideas…
+                      </p>
+                      {elapsedMs != null && (
+                        <p className="llm-loading-hint">
+                          {(elapsedMs / 1000).toFixed(1)}s
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="explore-detail-layer">
+                {poolPhaseId &&
+                  detailCards.map(({ fruit, position }) => (
+                    <div
+                      key={`detail-${fruit.id}`}
+                      className="fruit-detail-node explore-detail-float"
+                      style={{
+                        transform: `translate(${position.x}px, ${position.y}px)`,
+                        width: FRUIT_DETAIL_WIDTH,
+                      }}
+                    >
+                      <FruitDetailBox
+                        fruit={fruit}
+                        elapsedMs={fruitDetail.detailElapsedMs[fruit.id]}
+                        isDragging={!!detailDragPos[fruit.id]}
+                        onRegenerate={() =>
+                          fruitDetail.regenerateFruitDetail(
+                            poolPhaseId,
+                            fruit.id,
+                          )
+                        }
+                        onContinue={() =>
+                          fruitDetail.continueFruitDetail(
+                            poolPhaseId,
+                            fruit.id,
+                          )
+                        }
+                        onClose={() =>
+                          fruitDetail.closeFruitDetail(poolPhaseId, fruit.id)
+                        }
+                        onBodyCommit={(body) =>
+                          fruitDetail.updateFruitDetailBody(
+                            poolPhaseId,
+                            fruit.id,
+                            body,
+                          )
+                        }
+                        onDragPointerDown={(event) => {
+                          const target = event.target as HTMLElement;
+                          if (
+                            target.closest('button, textarea, input')
+                          ) {
+                            return;
+                          }
+                          if (
+                            !target.closest(
+                              '.fruit-detail-header, .fruit-detail-drag',
+                            )
+                          ) {
+                            return;
+                          }
+                          event.preventDefault();
+                          event.stopPropagation();
+                          detailDragRef.current = {
+                            fruitId: fruit.id,
+                            startX: event.clientX,
+                            startY: event.clientY,
+                            originX: position.x,
+                            originY: position.y,
+                          };
+                          (
+                            event.currentTarget as HTMLElement
+                          ).setPointerCapture(event.pointerId);
+                        }}
+                        onDragPointerMove={(event) => {
+                          const drag = detailDragRef.current;
+                          if (!drag || drag.fruitId !== fruit.id) return;
+                          const next = {
+                            x: Math.round(
+                              drag.originX + (event.clientX - drag.startX),
+                            ),
+                            y: Math.round(
+                              drag.originY + (event.clientY - drag.startY),
+                            ),
+                          };
+                          setDetailDragPos((previous) => ({
+                            ...previous,
+                            [fruit.id]: next,
+                          }));
+                        }}
+                        onDragPointerUp={(event) => {
+                          const drag = detailDragRef.current;
+                          if (!drag || drag.fruitId !== fruit.id) return;
+                          detailDragRef.current = null;
+                          try {
+                            (
+                              event.currentTarget as HTMLElement
+                            ).releasePointerCapture(event.pointerId);
+                          } catch {
+                            /* ignore */
+                          }
+                          const next = {
+                            x: Math.round(
+                              drag.originX + (event.clientX - drag.startX),
+                            ),
+                            y: Math.round(
+                              drag.originY + (event.clientY - drag.startY),
+                            ),
+                          };
+                          setDetailDragPos((previous) => {
+                            const copy = { ...previous };
+                            delete copy[fruit.id];
+                            return copy;
+                          });
+                          fruitDetail.updateFruitDetailPosition(
+                            poolPhaseId,
+                            fruit.id,
+                            next,
+                          );
+                        }}
+                      />
+                    </div>
+                  ))}
+              </div>
             </div>
 
             {fruits.length > 0 && (

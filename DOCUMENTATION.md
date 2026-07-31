@@ -7,6 +7,7 @@ An AI-assisted brainstorming tool built with Vite + React + TypeScript.
 Fruitstorm helps you brainstorm by turning a topic into short ideas called **fruits**, with two board modes:
 
 ### Guided phases (classic)
+
 - You start with a goal.
 - The LLM generates branches of fruits (concise ideas with title + context line).
 - You mark fruits as **more**, **exclude**, or **normal**.
@@ -14,6 +15,7 @@ Fruitstorm helps you brainstorm by turning a topic into short ideas called **fru
 - Eventually you can **Finalize** to get a full structured report.
 
 ### Open explore
+
 - Same fruit cards and mark actions (**more** / **normal** / **exclude**), but marks are **personal notes only** — they do not steer generation.
 - Ideas appear in a **responsive grid**.
 - **Generate more** always requests **new unique** ideas (existing titles are sent as a do-not-repeat list).
@@ -37,10 +39,12 @@ It supports both local LLMs (Ollama, LM Studio, etc.) and remote OpenAI-compatib
 - **Zoomable Canvas** – Pan and zoom the entire set of phases (mouse wheel + drag).
 - **Fruits** – Each idea has a short **title** + one line of **context**.
 - **Fruit Actions**:
-  - `+` → Mark as "more" (LLM should expand on it)
+  - `+` → Mark as "more" (LLM should expand on it in Guided phases)
   - `○` → Normal / keep
-  - `×` → Exclude (LLM should avoid similar ideas)
+  - `×` → Exclude (LLM should avoid similar ideas in Guided phases)
+  - `⧉` → Open a **deep-dive detail card** (branched, draggable) with longer text
   - Circular arrow → Regenerate an alternative for that fruit
+- **Fruit deep-dive card** – Connected on the canvas from the parent fruit; **Regenerate** rewrites the expansion; **Continue generating** appends more text; **Delete** removes the deep-dive (text and card) from the fruit. Body is editable (saves on blur).
 - **Drag & Drop** – Reorder fruits within a phase. Visual drop indicators appear while dragging.
 - **Next Phase** – Generate the next branch informed by all your previous selections.
 - **Expand Branch** – Add more fruits to the current (latest) phase.
@@ -137,6 +141,8 @@ Run with a single command: `npm run dev` starts both the Vite frontend and the E
 - **Resume on reload** — pending jobs are tracked on `Phase` (`jobId`, `expandJobId`) and `Fruit` (`regenJobId`). On mount the UI automatically restarts polling.
 - **`src/services/llm/`** (split modules) — `client.ts`, `generation.ts`, `reports.ts`, `prompts.ts`, `parsers.ts`, `errors.ts`, `tokens.ts`, `connection.ts`. Shared between browser (settings tests, final report) and server.
 - **`src/hooks/useGeneration.ts`** — central hook for phase generation jobs, fruit regeneration, polling, and resume logic.
+- **`src/hooks/useFruitDetail.ts`** — fruit deep-dive expand / regenerate / continue jobs + polling (reuses `/api/generations` with `task: 'fruit-detail'`).
+- **`FruitDetailBox`** — draggable detail card UI; placement integrated in `PhaseGraph` (guided) and explore canvas.
 - Expand uses dedicated polling + `expandJobId` (in `BoardView`) so it also survives refresh.
 - **`src/hooks/useBoardActions.ts`** — extracted mutations (update status, reorder, move, fork, etc.).
 - **Drag & drop** — visual drop targets (before/after indicators) while holding a fruit.
@@ -161,9 +167,11 @@ Run with a single command: `npm run dev` starts both the Vite frontend and the E
 ---
 
 ### Theme
+
 Manual light/dark toggle (header button) using CSS custom properties. A cohesive modern palette is applied for both modes.
 
 ### Development
+
 - `npm install && npm run dev` — starts everything (Vite + Express background server via concurrently + proxy to `/api`).
 - Separate scripts: `npm run dev:fe` and `npm run dev:be`.
 - Vite proxies `/api` requests to the companion server on port 3456.

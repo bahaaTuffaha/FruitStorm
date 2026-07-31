@@ -1766,6 +1766,181 @@
   transform: scale(1.1);
 }
 
+.fruit-action-btn.is-active {
+  color: var(--sage-green, #7fb069);
+  background: rgba(127, 176, 105, 0.12);
+}
+
+/* --- Fruit deep-dive detail card (branched from a fruit) --- */
+.fruit-detail-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  will-change: transform;
+}
+
+.fruit-detail-box {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 240px;
+  max-height: 480px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 40%),
+    var(--phase-bg, var(--bg));
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+}
+
+.fruit-detail-box.is-dragging {
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(127, 176, 105, 0.35);
+}
+
+.fruit-detail-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 8px 8px;
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+  background: var(--social-bg);
+}
+
+.fruit-detail-box.is-dragging .fruit-detail-header {
+  cursor: grabbing;
+}
+
+.fruit-detail-drag {
+  opacity: 0.4;
+  font-size: 11px;
+  letter-spacing: -1px;
+  padding: 4px 2px;
+  line-height: 1;
+}
+
+.fruit-detail-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fruit-detail-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  opacity: 0.65;
+}
+
+.fruit-detail-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-h);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fruit-detail-delete {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 999px;
+  opacity: 0.75;
+  flex-shrink: 0;
+  transition: background var(--trans-fast), color var(--trans-fast), border-color var(--trans-fast);
+}
+
+.fruit-detail-delete:hover {
+  opacity: 1;
+  color: #f0a8a6;
+  border-color: rgba(147, 31, 29, 0.45);
+  background: rgba(147, 31, 29, 0.14);
+}
+
+.fruit-detail-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.fruit-detail-textarea {
+  width: 100%;
+  min-height: 180px;
+  max-height: 320px;
+  resize: vertical;
+  border: none;
+  background: transparent;
+  color: var(--text-h);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  outline: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.fruit-detail-error {
+  margin: 0;
+  font-size: 12.5px;
+  color: #f0a8a6;
+  line-height: 1.4;
+}
+
+.fruit-detail-loading {
+  padding: 20px 8px;
+}
+
+.fruit-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.fruit-detail-action {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.explore-workspace {
+  position: relative;
+  min-height: 280px;
+}
+
+.explore-detail-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.explore-detail-layer .fruit-detail-node {
+  pointer-events: auto;
+}
+
 .fruit-edit {
   display: flex;
   flex-direction: column;

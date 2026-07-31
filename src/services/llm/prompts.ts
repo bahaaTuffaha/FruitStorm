@@ -212,3 +212,70 @@ Write the full report now.`;
 
 // Tiny prompt used only for the "Test connection" feature in settings
 export const CONNECTION_TEST_PROMPT = 'Reply with exactly the word: OK';
+
+// --- Fruit deep-dive (branch detail card) ---
+
+export const FRUIT_DETAIL_SYSTEM = `You are an expert brainstorming facilitator writing a deeper expansion of a single idea.
+
+Return ONLY plain Markdown (no JSON, no code fences around the whole answer).
+Write 2–5 short paragraphs or a short intro plus bullets.
+Be concrete, practical, and specific to the idea.
+Do not invent constraints the user never stated.`;
+
+export function buildFruitDetailPrompt(params: {
+  goal: string;
+  focuses: string[];
+  fruit: { title: string; context: string };
+  existingBody?: string;
+  detailMode: 'expand' | 'regenerate' | 'continue';
+}): string {
+  const { goal, focuses, fruit, existingBody, detailMode } = params;
+  const focusBlock =
+    focuses.length > 0
+      ? `Additional focuses:\n${focuses.map((focus) => `- ${focus}`).join('\n')}`
+      : 'Additional focuses: (none)';
+
+  if (detailMode === 'continue' && existingBody?.trim()) {
+    return `Continue developing this idea with MORE detail. Append new material; do not repeat the existing text.
+
+Overall objective:
+${goal}
+
+${focusBlock}
+
+Idea title: ${fruit.title}
+Idea context: ${fruit.context || '(none)'}
+
+Existing expansion (already written — keep it, continue after it):
+${existingBody.trim()}
+
+Write only the NEW continuation in Markdown (1–3 short paragraphs or bullets).`;
+  }
+
+  if (detailMode === 'regenerate') {
+    return `Rewrite a fresh, deeper expansion of this idea from scratch (replace any previous version).
+
+Overall objective:
+${goal}
+
+${focusBlock}
+
+Idea title: ${fruit.title}
+Idea context: ${fruit.context || '(none)'}
+
+Write a clear Markdown expansion now.`;
+  }
+
+  // expand (first open)
+  return `Expand this short brainstorming idea into a richer explanation.
+
+Overall objective:
+${goal}
+
+${focusBlock}
+
+Idea title: ${fruit.title}
+Idea context: ${fruit.context || '(none)'}
+
+Write a clear Markdown expansion: what it is, why it matters, how it could work, and notable risks or next steps.`;
+}

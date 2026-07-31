@@ -22,6 +22,7 @@ interface PhaseColumnProps {
   onMoveFruit?: (fromPhaseId: string, fruitId: string, toPhaseId: string, targetIndex: number) => void;
   onFork?: () => void;
   onMoveToLastPhase?: (fruitId: string) => void;
+  onExpandFruitDetail?: (fruitId: string) => void;
   regeneratingFruitId?: string | null;
   onRetry?: () => void;
   onStop?: () => void;
@@ -47,6 +48,7 @@ export function PhaseColumn({
   onMoveFruit,
   onFork,
   onMoveToLastPhase,
+  onExpandFruitDetail,
   regeneratingFruitId,
   onRetry,
   onStop,
@@ -182,6 +184,8 @@ export function PhaseColumn({
               <div
                 key={fruit.id}
                 className={`fruit-wrapper ${dragCls}`}
+                data-fruit-id={fruit.id}
+                data-phase-id={phase.id}
                 draggable={!!onReorderFruits}
                 onDragStart={(e) => {
                   if (onReorderFruits) {
@@ -262,6 +266,7 @@ export function PhaseColumn({
                   onRegenerate={onRegenerateFruit}
                   onDelete={onDeleteFruit}
                   onMoveToLastPhase={onMoveToLastPhase}
+                  onExpandDetail={onExpandFruitDetail}
                   isRegenerating={regeneratingFruitId === fruit.id}
                 />
               </div>

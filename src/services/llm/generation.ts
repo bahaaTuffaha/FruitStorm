@@ -6,10 +6,13 @@ import {
   SYSTEM_PROMPT,
   EXPLORE_SYSTEM_PROMPT,
   SUGGEST_FOCUSES_SYSTEM,
+  FRUIT_DETAIL_SYSTEM,
   buildSuggestFocusesPrompt,
   buildRegenerateFruitPrompt,
   buildFruitsUserPrompt,
+  buildFruitDetailPrompt,
 } from './prompts';
+import type { FruitDetailMode } from '../../types';
 import { cleanJson, fallbackParse } from './parsers';
 import { getFriendlyMessage } from './errors';
 
@@ -226,5 +229,58 @@ export async function regenerateSingleFruit(
       throw new CancelledGenerationError(err);
     }
     return { title: 'Alternative idea', context: 'Consider a different direction.' };
+  }
+}
+
+/** Generate or extend a long-form expansion of a single fruit idea. */
+export async function generateFruitDetail(
+  config: LLMConfig,
+  goal: string,
+  focuses: string[],
+  fruit: { title: string; context: string },
+  detailMode: FruitDetailMode,
+  existingBody?: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const client = getClient(config, { dangerouslyAllowBrowser: true });
+  const model = config.model || DEFAULT_LLM_CONFIG.model;
+  const prompt = buildFruitDetailPrompt({
+    goal,
+    focuses,
+    fruit,
+    existingBody,
+    detailMode,
+  });
+
+  try {
+    const completion = await client.chat.completions.create(
+      {
+        model,
+        messages: [
+          { role: 'system', content: FRUIT_DETAIL_SYSTEM },
+          { role: 'user', content: prompt },
+        ],
+        temperature: detailMode === 'continue' ? 0.75 : 0.7,
+      },
+      { signal },
+    );
+
+    let text = completion.choices[0]?.message?.content?.trim() ?? '';
+    text = text
+      .replace(/^```markdown\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    if (!text) {
+      throw new Error('Empty detail response');
+    }
+    return text;
+  } catch (err: unknown) {
+    if (isAbortError(err) || signal?.aborted) {
+      throw new CancelledGenerationError(err);
+    }
+    const friendly = getFriendlyMessage(err, config.model);
+    throw new Error(friendly, { cause: err });
   }
 }
