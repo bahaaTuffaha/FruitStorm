@@ -42,9 +42,9 @@ It supports both local LLMs (Ollama, LM Studio, etc.) and remote OpenAI-compatib
   - `+` → Mark as "more" (LLM should expand on it in Guided phases)
   - `○` → Normal / keep
   - `×` → Exclude (LLM should avoid similar ideas in Guided phases)
-  - `⧉` → Open a **deep-dive detail card** (branched, draggable) with longer text
-  - Circular arrow → Regenerate an alternative for that fruit
-- **Fruit deep-dive card** – Connected on the canvas from the parent fruit; **Regenerate** rewrites the expansion; **Continue generating** appends more text; **Delete** removes the deep-dive (text and card) from the fruit. Body is editable (saves on blur).
+  - `⧉` → Open a **deep-dive detail card** (Guided phases; branched, draggable)
+  - Circular arrow → Regenerate an alternative for that fruit (Guided phases)
+- **Fruit deep-dive card** – Connected on the canvas from the parent fruit; **Regenerate** rewrites the expansion; **Continue generating** appends more text; **Delete** removes the deep-dive (text and card) from the fruit. Body is editable (saves on blur). Guided phases only.
 - **Drag & Drop** – Reorder fruits within a phase. Visual drop indicators appear while dragging.
 - **Next Phase** – Generate the next branch informed by all your previous selections.
 - **Expand Branch** – Add more fruits to the current (latest) phase.
@@ -56,9 +56,7 @@ It supports both local LLMs (Ollama, LM Studio, etc.) and remote OpenAI-compatib
   - Regenerate button
 - **Loading States** – Clear spinners and "Generating..." states while waiting for the LLM, including per-phase indicators when expanding.
 - **Error Handling** – Friendly messages for connection issues, context length limits, bad models, rate limits, etc. + per-phase Retry button.
-- **Manual Theme** – Toggle between light and dark mode (persisted).
 - **LLM Settings** – Configure any OpenAI-compatible endpoint (local or remote) with presets.
-- **Import / Export** – Save or load boards as JSON.
 
 ## How to Run
 
@@ -142,11 +140,10 @@ Run with a single command: `npm run dev` starts both the Vite frontend and the E
 - **`src/services/llm/`** (split modules) — `client.ts`, `generation.ts`, `reports.ts`, `prompts.ts`, `parsers.ts`, `errors.ts`, `tokens.ts`, `connection.ts`. Shared between browser (settings tests, final report) and server.
 - **`src/hooks/useGeneration.ts`** — central hook for phase generation jobs, fruit regeneration, polling, and resume logic.
 - **`src/hooks/useFruitDetail.ts`** — fruit deep-dive expand / regenerate / continue jobs + polling (reuses `/api/generations` with `task: 'fruit-detail'`).
-- **`FruitDetailBox`** — draggable detail card UI; placement integrated in `PhaseGraph` (guided) and explore canvas.
+- **`FruitDetailBox`** — draggable detail card UI; placement integrated in `PhaseGraph` (guided phases only).
 - Expand uses dedicated polling + `expandJobId` (in `BoardView`) so it also survives refresh.
 - **`src/hooks/useBoardActions.ts`** — extracted mutations (update status, reorder, move, fork, etc.).
 - **Drag & drop** — visual drop targets (before/after indicators) while holding a fruit.
-- **Theme** — manual light/dark toggle (no `prefers-color-scheme`); persisted via class + localStorage.
 - Emphasis on clean, minimal code, refs to avoid stale closures in pollers, and reliable async state management.
 
 ## Tips
@@ -165,10 +162,6 @@ Run with a single command: `npm run dev` starts both the Vite frontend and the E
 - Pure CSS + CSS variables (no heavy UI libraries)
 
 ---
-
-### Theme
-
-Manual light/dark toggle (header button) using CSS custom properties. A cohesive modern palette is applied for both modes.
 
 ### Development
 

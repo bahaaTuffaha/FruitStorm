@@ -73,11 +73,10 @@ Works with **local LLMs** (Ollama, LM Studio) and **remote** OpenAI-compatible p
 ### Power Tools
 
 - **Focuses** — persistent extra instructions under your objective
-- **Fruit deep-dive** — branch a longer, editable write-up from any fruit
+- **Fruit deep-dive** — longer, editable write-up from a fruit (Guided phases)
 - **Drag & drop** — reorder fruits within a phase
 - **Phase fork** — split a phase into a new board
 - **Background jobs** — generations survive tab close & refresh
-- **Light / dark theme** — manual toggle, persisted locally
 
 </td>
 </tr>
@@ -166,7 +165,7 @@ flowchart LR
 4. **Click** fruits to cycle status: `+` (expand on this), `○` (keep), `×` (avoid similar)
 5. **Add direction** in the prompt bar → **Next Phase** or **Send** (saved as a **Focus**)
 6. **Expand** the current branch, **regenerate** individual fruits, or **drag** to reorder
-7. **Deep-dive** any fruit to branch a longer, editable write-up card
+7. **Deep-dive** any fruit to branch a longer, editable write-up card (Guided phases)
 8. **Fork** a phase, **move** fruits to the latest phase, or **delete** phases (except the first)
 9. **Finalize Brainstorming** when you're happy with the direction
 
@@ -209,7 +208,7 @@ Presets included for Ollama, LM Studio, OpenAI, Groq, and more. A **Test Connect
 | **Backend**  | Express 5 · tsx · `node:sqlite`       |
 | **LLM**      | `openai` package (OpenAI-compatible)  |
 | **Export**   | `jspdf` for PDF reports               |
-| **Styling**  | Pure CSS + CSS variables (light/dark) |
+| **Styling**  | Pure CSS + CSS variables              |
 
 ---
 
