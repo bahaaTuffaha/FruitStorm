@@ -164,7 +164,9 @@ function App() {
         open={showSettings}
         onClose={() => setShowSettings(false)}
         config={llmConfig}
-        onSave={(cfg) => void updateConfig(cfg)}
+        onSave={async (cfg) => {
+          await updateConfig(cfg);
+        }}
       />
     </div>
   );

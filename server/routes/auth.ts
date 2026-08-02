@@ -154,10 +154,19 @@ authRouter.get('/llm-config', requireAuth, (req: AuthedRequest, res) => {
 authRouter.put('/llm-config', requireAuth, (req: AuthedRequest, res) => {
   const body = req.body ?? {};
   const config: LLMConfig = {
-    baseURL: String(body.baseURL ?? DEFAULT_LLM_CONFIG.baseURL),
+    baseURL: String(body.baseURL ?? DEFAULT_LLM_CONFIG.baseURL).trim(),
     apiKey: String(body.apiKey ?? ''),
-    model: String(body.model ?? DEFAULT_LLM_CONFIG.model),
+    model: String(body.model ?? DEFAULT_LLM_CONFIG.model).trim(),
   };
-  setUserLlmConfig(req.user!.id, config);
-  res.json({ config });
+  if (!config.baseURL || !config.model) {
+    res.status(400).json({ error: 'Base URL and model are required' });
+    return;
+  }
+  const ok = setUserLlmConfig(req.user!.id, config);
+  if (!ok) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+  // Return what is actually stored
+  res.json({ config: getUserLlmConfig(req.user!.id) });
 });

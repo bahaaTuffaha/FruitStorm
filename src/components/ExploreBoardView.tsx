@@ -1,30 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   Board,
   Fruit,
   FruitStatus,
   GeneratedFruit,
   LLMConfig,
-  PhasePosition,
-} from '../types';
+} from "../types";
 import {
   DEFAULT_FRUIT_COUNT,
-  FRUIT_DETAIL_WIDTH,
   clampFruitCount,
   isGenerationJob,
-} from '../types';
-import { getErrorMessage } from '../lib/errors';
-import { FruitPill } from './FruitPill';
-import { FruitDetailBox } from './FruitDetailBox';
-import { PromptBar } from './PromptBar';
-import { Spinner } from './Spinner';
-import { estimateContextTokens } from '../services/llm';
-import { useDraftField } from '../hooks/useDraftField';
-import { useFruitDetail } from '../hooks/useFruitDetail';
-import {
-  defaultExploreDetailPosition,
-  resolveExpansionPosition,
-} from '../lib/fruitDetailLayout';
+} from "../types";
+import { getErrorMessage } from "../lib/errors";
+import { FruitPill } from "./FruitPill";
+import { PromptBar } from "./PromptBar";
+import { Spinner } from "./Spinner";
+import { estimateContextTokens } from "../services/llm";
+import { useDraftField } from "../hooks/useDraftField";
 
 interface ExploreBoardViewProps {
   board: Board;
@@ -71,30 +63,14 @@ export function ExploreBoardView({
     board.id,
   );
 
-  const fruitDetail = useFruitDetail({ board, llmConfig, onUpdateBoard });
-  const detailDragRef = useRef<{
-    fruitId: string;
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-  } | null>(null);
-  const [detailDragPos, setDetailDragPos] = useState<
-    Record<string, PhasePosition>
-  >({});
-
   const pollerRef = useRef<number | null>(null);
-  const poolPhaseId = board.phases[0]?.id;
+  /** Prevents concurrent poll ticks from appending the same completed job more than once. */
+  const appliedJobIdsRef = useRef(new Set<string>());
 
   const pool = board.phases[0];
   const fruits = pool?.fruits ?? [];
   const isPending = !!pool?.isPending;
   const jobId = pool?.jobId || pool?.expandJobId;
-
-  const existingTitles = useMemo(
-    () => fruits.map((fruit) => fruit.title).filter(Boolean),
-    [fruits],
-  );
 
   function clearPoller() {
     if (pollerRef.current) {
@@ -118,7 +94,7 @@ export function ExploreBoardView({
 
   function patchPool(
     current: Board,
-    patch: Partial<NonNullable<Board['phases'][0]>>,
+    patch: Partial<NonNullable<Board["phases"][0]>>,
   ): Board {
     const base = ensurePool(current);
     const first = base.phases[0];
@@ -128,64 +104,132 @@ export function ExploreBoardView({
     };
   }
 
+  function titleKey(title: string): string {
+    return title.trim().toLowerCase();
+  }
+
+  /** Append a completed explore job once; skip titles already on the board. */
+  function applyCompletedExploreJob(
+    activeJobId: string,
+    generatedFruits: GeneratedFruit[],
+    durationMs: number | undefined,
+  ) {
+    // Same completed response can be in-flight on several poll ticks (leave/reopen,
+    // interval overlap). Only the first tick may mutate the board.
+    if (appliedJobIdsRef.current.has(activeJobId)) {
+      clearPoller();
+      setIsGenerating(false);
+      setElapsedMs(null);
+      return;
+    }
+
+    const current = boardRef.current;
+    const base = ensurePool(current);
+    const first = base.phases[0];
+    const stillOwnsJob =
+      first.jobId === activeJobId || first.expandJobId === activeJobId;
+
+    // Job already cleared — another path applied it (or board was reset).
+    if (!stillOwnsJob) {
+      appliedJobIdsRef.current.add(activeJobId);
+      clearPoller();
+      setIsGenerating(false);
+      setElapsedMs(null);
+      return;
+    }
+
+    appliedJobIdsRef.current.add(activeJobId);
+    clearPoller();
+    setIsGenerating(false);
+    setElapsedMs(null);
+
+    const seenTitles = new Set(
+      first.fruits.map((fruit) => titleKey(fruit.title)).filter(Boolean),
+    );
+    const newFruits: Fruit[] = [];
+    for (const [index, generatedFruit] of generatedFruits.entries()) {
+      const key = titleKey(generatedFruit.title || "");
+      if (!key || seenTitles.has(key)) continue;
+      seenTitles.add(key);
+      newFruits.push({
+        id: `fruit-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+        title: generatedFruit.title,
+        context: generatedFruit.context || "",
+        status: "normal",
+      });
+    }
+
+    const next: Board = {
+      ...base,
+      phases: [
+        {
+          ...first,
+          fruits: [...first.fruits, ...newFruits],
+          isPending: false,
+          jobId: undefined,
+          expandJobId: undefined,
+          generationError: undefined,
+          generationDurationMs: durationMs,
+        },
+      ],
+    };
+    // Sync immediately so a second in-flight tick sees jobId cleared / new fruits.
+    boardRef.current = next;
+    // Persist right away — leave/reopen must not re-load a pending jobId with
+    // fruits that were only partially saved.
+    void onUpdateBoard(next, { immediate: true });
+  }
+
   const startPolling = (activeJobId: string) => {
     clearPoller();
+    if (appliedJobIdsRef.current.has(activeJobId)) {
+      setIsGenerating(false);
+      setElapsedMs(null);
+      return;
+    }
+
     const tick = async () => {
       try {
         const res = await fetch(`/api/generations/${activeJobId}`, {
-          credentials: 'include',
+          credentials: "include",
         });
         if (!res.ok) return;
         const data: unknown = await res.json();
         if (!isGenerationJob(data)) return;
 
-        if (data.status === 'pending' && data.elapsedMs != null) {
+        if (data.status === "pending" && data.elapsedMs != null) {
           setElapsedMs(data.elapsedMs);
         }
 
-        if (data.status === 'completed' && Array.isArray(data.fruits)) {
+        if (data.status === "completed" && Array.isArray(data.fruits)) {
+          applyCompletedExploreJob(
+            activeJobId,
+            data.fruits as GeneratedFruit[],
+            data.durationMs,
+          );
+        } else if (data.status === "failed" || data.status === "cancelled") {
+          if (appliedJobIdsRef.current.has(activeJobId)) return;
+          appliedJobIdsRef.current.add(activeJobId);
           clearPoller();
           setIsGenerating(false);
           setElapsedMs(null);
           const current = boardRef.current;
-          const base = ensurePool(current);
-          const first = base.phases[0];
-          const newFruits: Fruit[] = (data.fruits as GeneratedFruit[]).map(
-            (generatedFruit, index) => ({
-              id: `fruit-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
-              title: generatedFruit.title,
-              context: generatedFruit.context || '',
-              status: 'normal' as const,
-            }),
-          );
-          void onUpdateBoard({
-            ...base,
-            phases: [
-              {
-                ...first,
-                fruits: [...first.fruits, ...newFruits],
-                isPending: false,
-                jobId: undefined,
-                expandJobId: undefined,
-                generationError: undefined,
-                generationDurationMs: data.durationMs,
-              },
-            ],
+          const first = ensurePool(current).phases[0];
+          if (
+            first.jobId !== activeJobId &&
+            first.expandJobId !== activeJobId
+          ) {
+            return;
+          }
+          const next = patchPool(current, {
+            isPending: false,
+            jobId: undefined,
+            expandJobId: undefined,
+            generationError: data.error || "Generation failed",
           });
-        } else if (data.status === 'failed' || data.status === 'cancelled') {
-          clearPoller();
-          setIsGenerating(false);
-          setElapsedMs(null);
-          const current = boardRef.current;
-          void onUpdateBoard(
-            patchPool(current, {
-              isPending: false,
-              jobId: undefined,
-              expandJobId: undefined,
-              generationError: data.error || 'Generation failed',
-            }),
-          );
-          setError(data.error || 'Generation failed');
+          boardRef.current = next;
+          void onUpdateBoard(next, { immediate: true });
+          setError(data.error || "Generation failed");
         }
       } catch {
         /* transient */
@@ -195,9 +239,9 @@ export function ExploreBoardView({
     pollerRef.current = window.setInterval(tick, 800);
   };
 
+  // Resume server job after leave/reopen. UI already shows loading via isPending.
   useEffect(() => {
     if (jobId && (isPending || pool?.expandJobId)) {
-      setIsGenerating(true);
       startPolling(jobId);
     }
     return () => clearPoller();
@@ -212,7 +256,7 @@ export function ExploreBoardView({
     });
     const goal = (goalText ?? current.objective).trim();
     if (!goal) {
-      setError('Set a topic or objective first.');
+      setError("Set a topic or objective first.");
       return;
     }
 
@@ -221,10 +265,10 @@ export function ExploreBoardView({
     const titles = current.phases[0].fruits.map((fruit) => fruit.title);
 
     try {
-      const res = await fetch('/api/generations', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/generations", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           llmConfig,
           params: {
@@ -234,32 +278,32 @@ export function ExploreBoardView({
             normal: [],
             focuses: current.focuses || [],
             count: n,
-            mode: 'explore',
+            mode: "explore",
             existingTitles: titles,
             extraGuidance:
               titles.length > 0
-                ? 'Generate additional unique ideas not already listed.'
+                ? "Generate additional unique ideas not already listed."
                 : undefined,
           },
         }),
       });
-      if (!res.ok) throw new Error('Failed to start generation');
+      if (!res.ok) throw new Error("Failed to start generation");
       const { jobId: newJobId } = (await res.json()) as { jobId: string };
 
-      // Persist objective draft together with the job (blur may not have fired yet)
+      // Persist objective draft together with the job (blur may not have fired yet).
+      // Immediate save so leave/reopen keeps jobId and can resume exactly once.
       const withObj = { ...current, objective: goal };
-
-      void onUpdateBoard(
-        patchPool(withObj, {
-          isPending: true,
-          jobId: newJobId,
-          generationError: undefined,
-        }),
-      );
+      const next = patchPool(withObj, {
+        isPending: true,
+        jobId: newJobId,
+        generationError: undefined,
+      });
+      boardRef.current = next;
+      void onUpdateBoard(next, { immediate: true });
       setIsGenerating(true);
       startPolling(newJobId);
     } catch (e: unknown) {
-      setError(getErrorMessage(e) || 'Generation failed');
+      setError(getErrorMessage(e) || "Generation failed");
       setIsGenerating(false);
     }
   };
@@ -316,7 +360,9 @@ export function ExploreBoardView({
       phases: [
         {
           ...current.phases[0],
-          fruits: current.phases[0].fruits.filter((fruit) => fruit.id !== fruitId),
+          fruits: current.phases[0].fruits.filter(
+            (fruit) => fruit.id !== fruitId,
+          ),
         },
       ],
     };
@@ -332,18 +378,6 @@ export function ExploreBoardView({
       gridTemplateColumns: `repeat(${cols}, minmax(200px, 1fr))`,
     } as React.CSSProperties;
   }, [fruits.length]);
-
-  const detailCards = useMemo(() => {
-    return fruits
-      .map((fruit, fruitIndex) => {
-        if (!fruit.expansion || !poolPhaseId) return null;
-        const fallback = defaultExploreDetailPosition(fruitIndex);
-        const stored = resolveExpansionPosition(fruit.expansion, fallback);
-        const position = detailDragPos[fruit.id] ?? stored;
-        return { fruit, position };
-      })
-      .filter(Boolean) as Array<{ fruit: Fruit; position: PhasePosition }>;
-  }, [fruits, poolPhaseId, detailDragPos]);
 
   return (
     <div className="board-view explore-board">
@@ -376,7 +410,7 @@ export function ExploreBoardView({
         <div className="objective-bar">
           <span className="obj-label">Objective:</span>
           <textarea
-            className={`obj-input ${isObjFocused ? 'expanded' : ''}`}
+            className={`obj-input ${isObjFocused ? "expanded" : ""}`}
             value={objectiveField.value}
             onChange={(e) => objectiveField.onChange(e.target.value)}
             onFocus={() => {
@@ -424,16 +458,20 @@ export function ExploreBoardView({
         )}
 
         <p className="explore-note explore-note-in-section">
-          Marks (+ / ○ / ×) are notes only — they do not steer generation. Focuses
-          are soft constraints; each batch still adds unique ideas.
+          Marks (+ / ○ / ×) are notes only — they do not steer generation.
+          Focuses are soft constraints; each batch still adds unique ideas.
         </p>
       </div>
 
       <div className="explore-canvas">
         {fruits.length === 0 && !isGenerating && !isPending ? (
-          <div className="empty-canvas">
-            <p>Describe a topic and press Start to fill the idea grid.</p>
-            <p className="hint">Ideas appear as a node grid — generate more anytime.</p>
+          <div className="empty-canvas explore-empty">
+            <div className="explore-empty-inner">
+              <p>Describe a topic and press Start to fill the idea grid.</p>
+              <p className="hint">
+                Ideas appear as a node grid — generate more anytime.
+              </p>
+            </div>
           </div>
         ) : (
           <>
@@ -446,12 +484,6 @@ export function ExploreBoardView({
                       onStatusChange={handleStatusChange}
                       onUpdateFruit={handleUpdateFruit}
                       onDelete={handleDeleteFruit}
-                      onExpandDetail={
-                        poolPhaseId
-                          ? (fruitId) =>
-                              fruitDetail.openFruitDetail(poolPhaseId, fruitId)
-                          : undefined
-                      }
                     />
                   </div>
                 ))}
@@ -471,140 +503,20 @@ export function ExploreBoardView({
                   </div>
                 )}
               </div>
-
-              <div className="explore-detail-layer">
-                {poolPhaseId &&
-                  detailCards.map(({ fruit, position }) => (
-                    <div
-                      key={`detail-${fruit.id}`}
-                      className="fruit-detail-node explore-detail-float"
-                      style={{
-                        transform: `translate(${position.x}px, ${position.y}px)`,
-                        width: FRUIT_DETAIL_WIDTH,
-                      }}
-                    >
-                      <FruitDetailBox
-                        fruit={fruit}
-                        elapsedMs={fruitDetail.detailElapsedMs[fruit.id]}
-                        isDragging={!!detailDragPos[fruit.id]}
-                        onRegenerate={() =>
-                          fruitDetail.regenerateFruitDetail(
-                            poolPhaseId,
-                            fruit.id,
-                          )
-                        }
-                        onContinue={() =>
-                          fruitDetail.continueFruitDetail(
-                            poolPhaseId,
-                            fruit.id,
-                          )
-                        }
-                        onClose={() =>
-                          fruitDetail.closeFruitDetail(poolPhaseId, fruit.id)
-                        }
-                        onBodyCommit={(body) =>
-                          fruitDetail.updateFruitDetailBody(
-                            poolPhaseId,
-                            fruit.id,
-                            body,
-                          )
-                        }
-                        onDragPointerDown={(event) => {
-                          const target = event.target as HTMLElement;
-                          if (
-                            target.closest('button, textarea, input')
-                          ) {
-                            return;
-                          }
-                          if (
-                            !target.closest(
-                              '.fruit-detail-header, .fruit-detail-drag',
-                            )
-                          ) {
-                            return;
-                          }
-                          event.preventDefault();
-                          event.stopPropagation();
-                          detailDragRef.current = {
-                            fruitId: fruit.id,
-                            startX: event.clientX,
-                            startY: event.clientY,
-                            originX: position.x,
-                            originY: position.y,
-                          };
-                          (
-                            event.currentTarget as HTMLElement
-                          ).setPointerCapture(event.pointerId);
-                        }}
-                        onDragPointerMove={(event) => {
-                          const drag = detailDragRef.current;
-                          if (!drag || drag.fruitId !== fruit.id) return;
-                          const next = {
-                            x: Math.round(
-                              drag.originX + (event.clientX - drag.startX),
-                            ),
-                            y: Math.round(
-                              drag.originY + (event.clientY - drag.startY),
-                            ),
-                          };
-                          setDetailDragPos((previous) => ({
-                            ...previous,
-                            [fruit.id]: next,
-                          }));
-                        }}
-                        onDragPointerUp={(event) => {
-                          const drag = detailDragRef.current;
-                          if (!drag || drag.fruitId !== fruit.id) return;
-                          detailDragRef.current = null;
-                          try {
-                            (
-                              event.currentTarget as HTMLElement
-                            ).releasePointerCapture(event.pointerId);
-                          } catch {
-                            /* ignore */
-                          }
-                          const next = {
-                            x: Math.round(
-                              drag.originX + (event.clientX - drag.startX),
-                            ),
-                            y: Math.round(
-                              drag.originY + (event.clientY - drag.startY),
-                            ),
-                          };
-                          setDetailDragPos((previous) => {
-                            const copy = { ...previous };
-                            delete copy[fruit.id];
-                            return copy;
-                          });
-                          fruitDetail.updateFruitDetailPosition(
-                            poolPhaseId,
-                            fruit.id,
-                            next,
-                          );
-                        }}
-                      />
-                    </div>
-                  ))}
-              </div>
             </div>
 
             {fruits.length > 0 && (
               <div className="explore-actions">
                 <div className="explore-actions-meta">
-                  <span className="explore-stat" title="Ideas currently in this pool">
+                  <span
+                    className="explore-stat"
+                    title="Ideas currently in this pool"
+                  >
                     <span className="explore-stat-value">{fruits.length}</span>
                     <span className="explore-stat-label">
-                      idea{fruits.length === 1 ? '' : 's'} in pool
+                      idea{fruits.length === 1 ? "" : "s"} in pool
                     </span>
                   </span>
-                  {existingTitles.length > 0 && (
-                    <span
-                      className="explore-stat explore-stat-badge"
-                      title="New batches avoid repeating existing titles"
-                    >
-                      Uniqueness on
-                    </span>
-                  )}
                 </div>
                 <button
                   type="button"
@@ -660,7 +572,7 @@ export function ExploreBoardView({
         placeholder={
           fruits.length === 0
             ? 'What should we explore? (e.g. "New features for a notes app")'
-            : 'Optional focus note (does not filter generation)'
+            : "Optional focus note (does not filter generation)"
         }
       />
     </div>

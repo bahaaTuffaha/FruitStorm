@@ -244,10 +244,16 @@ export function getUserLlmConfig(userId: string): LLMConfig {
   }
 }
 
-export function setUserLlmConfig(userId: string, config: LLMConfig): void {
-  getDb()
+export function setUserLlmConfig(userId: string, config: LLMConfig): boolean {
+  const payload = JSON.stringify({
+    baseURL: config.baseURL,
+    apiKey: config.apiKey ?? '',
+    model: config.model,
+  });
+  const result = getDb()
     .prepare(`UPDATE users SET llm_config = ?, updated_at = ? WHERE id = ?`)
-    .run(JSON.stringify(config), Date.now(), userId);
+    .run(payload, Date.now(), userId);
+  return result.changes > 0;
 }
 
 // --- Sessions ---

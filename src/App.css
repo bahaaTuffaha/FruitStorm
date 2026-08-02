@@ -633,8 +633,44 @@
 
 .explore-board .explore-canvas {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   padding: 16px 20px 100px;
+}
+
+.explore-board .explore-empty {
+  flex: 1;
+  width: 100%;
+  min-height: 240px;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 24px;
+}
+
+.explore-board .explore-empty-inner {
+  max-width: 360px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.explore-board .explore-empty-inner p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.explore-board .explore-empty-inner .hint {
+  margin: 0;
+  opacity: 0.7;
+  font-size: 14px;
 }
 
 .explore-board .explore-grid {
@@ -2324,11 +2360,13 @@
 .modal {
   background: var(--bg);
   width: 100%;
-  max-width: 480px;
+  max-width: min(480px, calc(100vw - 32px));
+  margin: 16px;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
   overflow: hidden;
+  box-sizing: border-box;
   animation: modalEnter var(--trans-slow) cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -2373,18 +2411,31 @@
 
 .modal-body {
   padding: 20px;
+  max-height: min(70vh, 560px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 .modal-footer {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   justify-content: flex-end;
   padding: 14px 20px;
   border-top: 1px solid var(--border);
   background: var(--social-bg);
+  box-sizing: border-box;
 }
 
 /* LLM Settings */
+.llm-settings {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .llm-settings .presets {
   margin-bottom: 20px;
 }
@@ -2426,6 +2477,9 @@
 .field {
   display: block;
   margin-bottom: 16px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .field span {
@@ -2436,7 +2490,11 @@
 }
 
 .field input {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -2457,17 +2515,31 @@
   font-size: 12px;
   color: var(--text);
   opacity: 0.75;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.field small code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .test-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 12px 0;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .test-result {
   font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .test-result.ok {
@@ -2485,6 +2557,11 @@
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   color: var(--text);
+  line-height: 1.45;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .openrouter-note {
@@ -2495,6 +2572,10 @@
   border-radius: 8px;
   color: var(--text);
   margin-bottom: 16px;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .openrouter-note code {
