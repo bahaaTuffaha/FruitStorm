@@ -1,10 +1,25 @@
-import type { Board, Fruit, GeneratedFruit, LLMConfig } from '../../types';
+import type { Board, BoardMode, Fruit, GeneratedFruit, LLMConfig } from '../../types';
 import { clampFruitCount, DEFAULT_LLM_CONFIG } from '../../types';
 import { CancelledGenerationError, isAbortError } from '../../lib/errors';
 import { getClient } from './client';
-import { SYSTEM_PROMPT, SUGGEST_FOCUSES_SYSTEM, buildSuggestFocusesPrompt, buildRegenerateFruitPrompt, buildFruitsUserPrompt } from './prompts';
+import {
+  SYSTEM_PROMPT,
+  EXPLORE_SYSTEM_PROMPT,
+  SUGGEST_FOCUSES_SYSTEM,
+  FRUIT_DETAIL_SYSTEM,
+  buildSuggestFocusesPrompt,
+  buildRegenerateFruitPrompt,
+  buildFruitsUserPrompt,
+  buildFruitDetailPrompt,
+} from './prompts';
+import type { FruitDetailMode } from '../../types';
 import { cleanJson, fallbackParse } from './parsers';
 import { getFriendlyMessage } from './errors';
+
+export interface GenerateFruitsOptions {
+  mode?: BoardMode;
+  existingTitles?: string[];
+}
 
 type RawLlmFruit =
   | string
@@ -34,19 +49,23 @@ export async function generateFruits(
   extraGuidance: string | undefined,
   focuses: string[],
   count: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options: GenerateFruitsOptions = {},
 ): Promise<GeneratedFruit[]> {
   const client = getClient(config, { dangerouslyAllowBrowser: true });
   const fruitCount = clampFruitCount(count);
+  const mode = options.mode === 'explore' ? 'explore' : 'phases';
 
   const userContent = buildFruitsUserPrompt({
     goal,
     focuses,
     extraGuidance,
-    more,
-    exclude,
-    normal,
+    more: mode === 'explore' ? [] : more,
+    exclude: mode === 'explore' ? [] : exclude,
+    normal: mode === 'explore' ? [] : normal,
     count: fruitCount,
+    mode,
+    existingTitles: options.existingTitles ?? [],
   });
 
   try {
@@ -54,10 +73,13 @@ export async function generateFruits(
       {
         model: config.model || DEFAULT_LLM_CONFIG.model,
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
+          {
+            role: 'system',
+            content: mode === 'explore' ? EXPLORE_SYSTEM_PROMPT : SYSTEM_PROMPT,
+          },
           { role: 'user', content: userContent },
         ],
-        temperature: 0.82,
+        temperature: mode === 'explore' ? 0.9 : 0.82,
       },
       { signal }
     );
@@ -96,18 +118,18 @@ export async function generateFruits(
 
     let fruits: GeneratedFruit[] = rawFruits
       .map(parseRawFruit)
-      .filter((f): f is GeneratedFruit => f !== null);
+      .filter((fruit): fruit is GeneratedFruit => fruit !== null);
 
     fruits = fruits
-      .map((f) => ({
-        title: f.title.split(/\s+/).slice(0, 6).join(' '),
-        context: f.context,
+      .map((fruit) => ({
+        title: fruit.title.split(/\s+/).slice(0, 6).join(' '),
+        context: fruit.context,
       }))
       .slice(0, fruitCount);
 
     if (fruits.length === 0) {
       const fallbackStrings = fallbackParse(raw, fruitCount);
-      fruits = fallbackStrings.map((t) => ({ title: t, context: '' }));
+      fruits = fallbackStrings.map((title) => ({ title: title, context: '' }));
     }
 
     return fruits;
@@ -130,8 +152,8 @@ export async function suggestNextFocuses(
   const lastPhase = board.phases[board.phases.length - 1];
   const lastPhaseSummary = lastPhase
     ? lastPhase.fruits
-        .filter((f) => f.status === 'more')
-        .map((f) => `${f.title}${f.context ? ' — ' + f.context : ''}`)
+        .filter((fruit) => fruit.status === 'more')
+        .map((fruit) => `${fruit.title}${fruit.context ? ' — ' + fruit.context : ''}`)
         .join('\n')
     : '';
 
@@ -177,11 +199,11 @@ export async function regenerateSingleFruit(
   const model = config.model || DEFAULT_LLM_CONFIG.model;
 
   const more = lastPhaseFruits
-    .filter((f) => f.status === 'more')
-    .map((f) => f.title);
+    .filter((fruit) => fruit.status === 'more')
+    .map((fruit) => fruit.title);
   const exclude = lastPhaseFruits
-    .filter((f) => f.status === 'exclude')
-    .map((f) => f.title);
+    .filter((fruit) => fruit.status === 'exclude')
+    .map((fruit) => fruit.title);
 
   const prompt = buildRegenerateFruitPrompt(goal, focuses, more, exclude, currentFruit);
 
@@ -207,5 +229,58 @@ export async function regenerateSingleFruit(
       throw new CancelledGenerationError(err);
     }
     return { title: 'Alternative idea', context: 'Consider a different direction.' };
+  }
+}
+
+/** Generate or extend a long-form expansion of a single fruit idea. */
+export async function generateFruitDetail(
+  config: LLMConfig,
+  goal: string,
+  focuses: string[],
+  fruit: { title: string; context: string },
+  detailMode: FruitDetailMode,
+  existingBody?: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const client = getClient(config, { dangerouslyAllowBrowser: true });
+  const model = config.model || DEFAULT_LLM_CONFIG.model;
+  const prompt = buildFruitDetailPrompt({
+    goal,
+    focuses,
+    fruit,
+    existingBody,
+    detailMode,
+  });
+
+  try {
+    const completion = await client.chat.completions.create(
+      {
+        model,
+        messages: [
+          { role: 'system', content: FRUIT_DETAIL_SYSTEM },
+          { role: 'user', content: prompt },
+        ],
+        temperature: detailMode === 'continue' ? 0.75 : 0.7,
+      },
+      { signal },
+    );
+
+    let text = completion.choices[0]?.message?.content?.trim() ?? '';
+    text = text
+      .replace(/^```markdown\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    if (!text) {
+      throw new Error('Empty detail response');
+    }
+    return text;
+  } catch (err: unknown) {
+    if (isAbortError(err) || signal?.aborted) {
+      throw new CancelledGenerationError(err);
+    }
+    const friendly = getFriendlyMessage(err, config.model);
+    throw new Error(friendly, { cause: err });
   }
 }

@@ -1,42 +1,63 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { LLMConfig } from '../types';
 import { DEFAULT_LLM_CONFIG } from '../types';
+import { api } from '../lib/api';
 
-const STORAGE_KEY = 'brainstorm-llm-config-v1';
-
-function loadConfig(): LLMConfig {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_LLM_CONFIG };
-    const parsed = JSON.parse(raw);
-    return {
-      baseURL: parsed.baseURL || DEFAULT_LLM_CONFIG.baseURL,
-      apiKey: parsed.apiKey ?? '',
-      model: parsed.model || DEFAULT_LLM_CONFIG.model,
-    };
-  } catch {
-    return { ...DEFAULT_LLM_CONFIG };
-  }
+function normalizeConfig(raw: Partial<LLMConfig> | null | undefined): LLMConfig {
+  return {
+    baseURL: (raw?.baseURL || DEFAULT_LLM_CONFIG.baseURL).trim(),
+    apiKey: raw?.apiKey ?? '',
+    model: (raw?.model || DEFAULT_LLM_CONFIG.model).trim(),
+  };
 }
 
-export function useLLMConfig() {
-  const [config, setConfig] = useState<LLMConfig>(() => loadConfig());
+export function useLLMConfig(enabled: boolean) {
+  const [config, setConfig] = useState<LLMConfig>({ ...DEFAULT_LLM_CONFIG });
+  const [loading, setLoading] = useState(enabled);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-    } catch {
-      /* ignore */
+    if (!enabled) {
+      setConfig({ ...DEFAULT_LLM_CONFIG });
+      setLoading(false);
+      return;
     }
-  }, [config]);
 
-  const updateConfig = useCallback((next: LLMConfig) => {
-    setConfig(next);
+    let cancelled = false;
+    setLoading(true);
+
+    api<{ config: LLMConfig }>('/api/auth/llm-config')
+      .then((data) => {
+        if (cancelled) return;
+        setConfig(normalizeConfig(data.config));
+      })
+      .catch((error) => {
+        console.error('Failed to load LLM config', error);
+        if (!cancelled) setConfig({ ...DEFAULT_LLM_CONFIG });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+
+  const updateConfig = useCallback(async (next: LLMConfig) => {
+    const normalized = normalizeConfig(next);
+    // Optimistic local update
+    setConfig(normalized);
+
+    const data = await api<{ config: LLMConfig }>('/api/auth/llm-config', {
+      method: 'PUT',
+      body: JSON.stringify(normalized),
+    });
+    setConfig(normalizeConfig(data.config));
   }, []);
 
-  const resetConfig = useCallback(() => {
-    setConfig({ ...DEFAULT_LLM_CONFIG });
-  }, []);
+  const resetConfig = useCallback(async () => {
+    await updateConfig({ ...DEFAULT_LLM_CONFIG });
+  }, [updateConfig]);
 
-  return { config, updateConfig, resetConfig };
+  return { config, updateConfig, resetConfig, loading };
 }

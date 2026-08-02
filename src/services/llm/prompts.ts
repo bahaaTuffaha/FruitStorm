@@ -68,6 +68,27 @@ User wants to EXCLUDE: ${exclude.join(', ') || 'none'}
 Respond ONLY with JSON: {"title": "...", "context": "..." }`;
 }
 
+export const EXPLORE_SYSTEM_PROMPT = `You are an expert brainstorming facilitator for open-ended idea exploration.
+
+You MUST respond with ONLY a single valid JSON object. Nothing else. No explanations, no thinking, no markdown.
+
+Exact required format:
+{
+  "fruits": [
+    { "title": "Short 3-6 word title", "context": "One sentence explaining the idea." },
+    ...
+  ]
+}
+
+STRICT RULES:
+- Output must start with { and end with }
+- "title" must be 3 to 6 words maximum. Very concise.
+- "context" must be ONE single line / sentence (max ~18 words).
+- No extra text before or after the JSON.
+- Every idea must be unique and non-redundant with the existing ideas list.
+- Do NOT refine or bias toward any "liked" ideas — this is pure divergent generation.
+- Cover varied angles when possible (product, process, people, risk, creative twist, etc.).`;
+
 export function buildFruitsUserPrompt(params: {
   goal: string;
   focuses: string[];
@@ -76,6 +97,8 @@ export function buildFruitsUserPrompt(params: {
   exclude: string[];
   normal: string[];
   count: number;
+  mode?: 'phases' | 'explore';
+  existingTitles?: string[];
 }): string {
   const {
     goal,
@@ -85,11 +108,31 @@ export function buildFruitsUserPrompt(params: {
     exclude,
     normal,
     count,
+    mode = 'phases',
+    existingTitles = [],
   } = params;
+
+  if (mode === 'explore') {
+    return [
+      `OVERALL GOAL / OBJECTIVE:\n${goal}`,
+      focuses.length
+        ? `\nADDITIONAL FOCUSES (soft constraints only):\n${focuses.map((focus) => `- ${focus}`).join('\n')}`
+        : '',
+      extraGuidance
+        ? `\nADDITIONAL INSTRUCTION FOR THIS GENERATION:\n${extraGuidance}`
+        : '',
+      existingTitles.length
+        ? `\nEXISTING IDEAS (do not repeat or closely rephrase these):\n${existingTitles.map((title) => `- ${title}`).join('\n')}`
+        : '\nEXISTING IDEAS:\n(none yet)',
+      `\nGenerate exactly ${count} brand-new, unique fruits. Each needs a short "title" (3-6 words) and one sentence "context".`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
 
   return [
     `OVERALL GOAL / OBJECTIVE:\n${goal}`,
-    focuses.length ? `\nADDITIONAL FOCUSES:\n${focuses.map(f => `- ${f}`).join('\n')}` : '',
+    focuses.length ? `\nADDITIONAL FOCUSES:\n${focuses.map((focus) => `- ${focus}`).join('\n')}` : '',
     extraGuidance ? `\nADDITIONAL INSTRUCTION FOR THIS GENERATION:\n${extraGuidance}` : '',
     `\nMARKED "MORE" (expand these directions):\n${more.length ? more.join('\n') : '(none)'}`,
     `\nMARKED "EXCLUDE" (avoid anything similar to these):\n${exclude.length ? exclude.join('\n') : '(none)'}`,
@@ -169,3 +212,70 @@ Write the full report now.`;
 
 // Tiny prompt used only for the "Test connection" feature in settings
 export const CONNECTION_TEST_PROMPT = 'Reply with exactly the word: OK';
+
+// --- Fruit deep-dive (branch detail card) ---
+
+export const FRUIT_DETAIL_SYSTEM = `You are an expert brainstorming facilitator writing a deeper expansion of a single idea.
+
+Return ONLY plain Markdown (no JSON, no code fences around the whole answer).
+Write 2–5 short paragraphs or a short intro plus bullets.
+Be concrete, practical, and specific to the idea.
+Do not invent constraints the user never stated.`;
+
+export function buildFruitDetailPrompt(params: {
+  goal: string;
+  focuses: string[];
+  fruit: { title: string; context: string };
+  existingBody?: string;
+  detailMode: 'expand' | 'regenerate' | 'continue';
+}): string {
+  const { goal, focuses, fruit, existingBody, detailMode } = params;
+  const focusBlock =
+    focuses.length > 0
+      ? `Additional focuses:\n${focuses.map((focus) => `- ${focus}`).join('\n')}`
+      : 'Additional focuses: (none)';
+
+  if (detailMode === 'continue' && existingBody?.trim()) {
+    return `Continue developing this idea with MORE detail. Append new material; do not repeat the existing text.
+
+Overall objective:
+${goal}
+
+${focusBlock}
+
+Idea title: ${fruit.title}
+Idea context: ${fruit.context || '(none)'}
+
+Existing expansion (already written — keep it, continue after it):
+${existingBody.trim()}
+
+Write only the NEW continuation in Markdown (1–3 short paragraphs or bullets).`;
+  }
+
+  if (detailMode === 'regenerate') {
+    return `Rewrite a fresh, deeper expansion of this idea from scratch (replace any previous version).
+
+Overall objective:
+${goal}
+
+${focusBlock}
+
+Idea title: ${fruit.title}
+Idea context: ${fruit.context || '(none)'}
+
+Write a clear Markdown expansion now.`;
+  }
+
+  // expand (first open)
+  return `Expand this short brainstorming idea into a richer explanation.
+
+Overall objective:
+${goal}
+
+${focusBlock}
+
+Idea title: ${fruit.title}
+Idea context: ${fruit.context || '(none)'}
+
+Write a clear Markdown expansion: what it is, why it matters, how it could work, and notable risks or next steps.`;
+}

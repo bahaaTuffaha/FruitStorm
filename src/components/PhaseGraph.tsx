@@ -6,16 +6,35 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { Phase, PhasePosition } from '../types';
+import type { Fruit, Phase, PhasePosition } from '../types';
 import {
+  FRUIT_DETAIL_WIDTH,
   PHASE_NODE_GAP,
   PHASE_NODE_WIDTH,
 } from '../types';
 import { resolvePhasePosition } from '../lib/phaseLayout';
+import {
+  defaultFruitDetailPosition,
+  resolveExpansionPosition,
+} from '../lib/fruitDetailLayout';
+import { FruitDetailBox } from './FruitDetailBox';
 
 interface Size {
   w: number;
   h: number;
+}
+
+export interface FruitDetailHandlers {
+  detailElapsedMs: Record<string, number>;
+  onRegenerate: (phaseId: string, fruitId: string) => void;
+  onContinue: (phaseId: string, fruitId: string) => void;
+  onClose: (phaseId: string, fruitId: string) => void;
+  onBodyCommit: (phaseId: string, fruitId: string, body: string) => void;
+  onPositionChange: (
+    phaseId: string,
+    fruitId: string,
+    position: PhasePosition,
+  ) => void;
 }
 
 interface PhaseGraphProps {
@@ -25,6 +44,20 @@ interface PhaseGraphProps {
   onNextPhase: () => void;
   onPhasePositionChange: (phaseId: string, position: PhasePosition) => void;
   renderPhase: (phase: Phase, index: number) => React.ReactNode;
+  fruitDetail?: FruitDetailHandlers;
+}
+
+function detailDragId(phaseId: string, fruitId: string) {
+  return `detail:${phaseId}:${fruitId}`;
+}
+
+function parseDetailDragId(
+  id: string,
+): { phaseId: string; fruitId: string } | null {
+  if (!id.startsWith('detail:')) return null;
+  const parts = id.split(':');
+  if (parts.length < 3) return null;
+  return { phaseId: parts[1], fruitId: parts.slice(2).join(':') };
 }
 
 const CTA_ID = '__next-phase-cta__';
@@ -38,8 +71,8 @@ function readPanZoomScale(el: HTMLElement | null): number {
   const t = content.style.transform || '';
   const m = t.match(/scale\(([^)]+)\)/);
   if (m) {
-    const s = parseFloat(m[1]);
-    if (Number.isFinite(s) && s > 0) return s;
+    const scale = parseFloat(m[1]);
+    if (Number.isFinite(scale) && scale > 0) return scale;
   }
   // Fallback via layout ratio
   if (content.offsetWidth > 0) {
@@ -65,6 +98,7 @@ export function PhaseGraph({
   onNextPhase,
   onPhasePositionChange,
   renderPhase,
+  fruitDetail,
 }: PhaseGraphProps) {
   const graphRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -78,6 +112,11 @@ export function PhaseGraph({
     originX: number;
     originY: number;
   } | null>(null);
+
+  /** Screen→content anchors for fruit → detail edges (keyed phaseId:fruitId). */
+  const [fruitAnchors, setFruitAnchors] = useState<
+    Record<string, { x: number; y: number }>
+  >({});
 
   const measure = useCallback(() => {
     const next: Record<string, Size> = {};
@@ -94,6 +133,42 @@ export function PhaseGraph({
       }
       return next;
     });
+
+    // Measure real fruit pill positions for detail link start points
+    const graphEl = graphRef.current;
+    if (!graphEl) return;
+    const scale = readPanZoomScale(graphEl);
+    const graphRect = graphEl.getBoundingClientRect();
+    const anchors: Record<string, { x: number; y: number }> = {};
+    graphEl.querySelectorAll<HTMLElement>('[data-fruit-id]').forEach((fruitEl) => {
+      const fruitId = fruitEl.dataset.fruitId;
+      const phaseId = fruitEl.dataset.phaseId;
+      if (!fruitId || !phaseId) return;
+      const fruitRect = fruitEl.getBoundingClientRect();
+      // Convert screen delta under the same CSS transform into content coords
+      const x = (fruitRect.right - graphRect.left) / scale;
+      const y =
+        (fruitRect.top + fruitRect.height / 2 - graphRect.top) / scale;
+      anchors[`${phaseId}:${fruitId}`] = {
+        x: Math.round(x),
+        y: Math.round(y),
+      };
+    });
+    setFruitAnchors((previous) => {
+      const prevKeys = Object.keys(previous);
+      const nextKeys = Object.keys(anchors);
+      if (
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every(
+          (key) =>
+            previous[key]?.x === anchors[key]?.x &&
+            previous[key]?.y === anchors[key]?.y,
+        )
+      ) {
+        return previous;
+      }
+      return anchors;
+    });
   }, []);
 
   useLayoutEffect(() => {
@@ -103,28 +178,31 @@ export function PhaseGraph({
     return () => ro.disconnect();
   }, [phases, showNextPhaseCta, measure, dragPos]);
 
-  const phaseIdsKey = phases.map((p) => p.id).join('|');
+  const phaseIdsKey = phases.map((phase) => phase.id).join('|');
 
   useEffect(() => {
     // Drop overrides for removed phases, or once persisted position matches.
-    setDragPos((prev) => {
+    setDragPos((previous) => {
       let changed = false;
       const next: Record<string, PhasePosition> = {};
-      for (const p of phases) {
-        const live = prev[p.id];
+      for (const phase of phases) {
+        const live = previous[phase.id];
         if (!live) continue;
         if (
-          p.position &&
-          p.position.x === live.x &&
-          p.position.y === live.y
+          phase.position &&
+          phase.position.x === live.x &&
+          phase.position.y === live.y
         ) {
           changed = true;
           continue; // synced — drop override
         }
-        next[p.id] = live;
+        next[phase.id] = live;
       }
-      if (!changed && Object.keys(next).length === Object.keys(prev).length) {
-        return prev;
+      if (
+        !changed &&
+        Object.keys(next).length === Object.keys(previous).length
+      ) {
+        return previous;
       }
       return next;
     });
@@ -136,8 +214,10 @@ export function PhaseGraph({
       if (!phase) return { x: 0, y: 0 };
       if (dragPos[phase.id]) return dragPos[phase.id];
       return resolvePhasePosition(
-        phases.map((p) =>
-          dragPos[p.id] ? { ...p, position: dragPos[p.id] } : p,
+        phases.map((item) =>
+          dragPos[item.id]
+            ? { ...item, position: dragPos[item.id] }
+            : item,
         ),
         index,
       );
@@ -159,6 +239,46 @@ export function PhaseGraph({
     };
   }, [showNextPhaseCta, phases, getPos, sizes]);
 
+  type DetailPlacement = {
+    phaseId: string;
+    fruitId: string;
+    fruit: Fruit;
+    fruitIndex: number;
+    position: PhasePosition;
+    fromX: number;
+    fromY: number;
+  };
+
+  const detailPlacements = useMemo((): DetailPlacement[] => {
+    const list: DetailPlacement[] = [];
+    phases.forEach((phase, phaseIndex) => {
+      const phasePos = getPos(phaseIndex);
+      const phaseSize = sizes[phase.id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
+      phase.fruits.forEach((fruit, fruitIndex) => {
+        if (!fruit.expansion) return;
+        const dragKey = detailDragId(phase.id, fruit.id);
+        const fallback = defaultFruitDetailPosition(phasePos, fruitIndex);
+        const stored = resolveExpansionPosition(fruit.expansion, fallback);
+        const position = dragPos[dragKey] ?? stored;
+        const measured = fruitAnchors[`${phase.id}:${fruit.id}`];
+        // Prefer measured fruit pill edge; fall back to phase column estimate
+        const fromX = measured?.x ?? phasePos.x + phaseSize.w;
+        const fromY =
+          measured?.y ?? phasePos.y + 64 + fruitIndex * 78 + 28;
+        list.push({
+          phaseId: phase.id,
+          fruitId: fruit.id,
+          fruit,
+          fruitIndex,
+          position,
+          fromX,
+          fromY,
+        });
+      });
+    });
+    return list;
+  }, [phases, getPos, sizes, dragPos, fruitAnchors]);
+
   const bounds = useMemo(() => {
     let maxX = 400;
     let maxY = 320;
@@ -173,21 +293,32 @@ export function PhaseGraph({
       maxX = Math.max(maxX, ctaPos.x + CTA_W);
       maxY = Math.max(maxY, ctaPos.y + CTA_H);
     }
+    detailPlacements.forEach((placement) => {
+      const size = sizes[detailDragId(placement.phaseId, placement.fruitId)] ?? {
+        w: FRUIT_DETAIL_WIDTH,
+        h: 280,
+      };
+      maxX = Math.max(maxX, placement.position.x + size.w);
+      maxY = Math.max(maxY, placement.position.y + size.h);
+    });
     return { w: maxX + PAD, h: maxY + PAD };
-  }, [phases, getPos, sizes, ctaPos]);
+  }, [phases, getPos, sizes, ctaPos, detailPlacements]);
 
   const edges = useMemo(() => {
     const list: { key: string; d: string; x2: number; y2: number }[] = [];
 
     for (let i = 0; i < phases.length - 1; i++) {
-      const a = getPos(i);
-      const b = getPos(i + 1);
-      const sa = sizes[phases[i].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
-      const sb = sizes[phases[i + 1].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
-      const x1 = a.x + sa.w;
-      const y1 = a.y + sa.h / 2;
-      const x2 = b.x;
-      const y2 = b.y + sb.h / 2;
+      const fromPosition = getPos(i);
+      const toPosition = getPos(i + 1);
+      const fromSize = sizes[phases[i].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
+      const toSize = sizes[phases[i + 1].id] ?? {
+        w: PHASE_NODE_WIDTH,
+        h: 200,
+      };
+      const x1 = fromPosition.x + fromSize.w;
+      const y1 = fromPosition.y + fromSize.h / 2;
+      const x2 = toPosition.x;
+      const y2 = toPosition.y + toSize.h / 2;
       list.push({
         key: `${phases[i].id}->${phases[i + 1].id}`,
         d: edgePath(x1, y1, x2, y2),
@@ -198,10 +329,11 @@ export function PhaseGraph({
 
     if (ctaPos && phases.length > 0) {
       const lastIndex = phases.length - 1;
-      const a = getPos(lastIndex);
-      const sa = sizes[phases[lastIndex].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
-      const x1 = a.x + sa.w;
-      const y1 = a.y + sa.h / 2;
+      const lastPos = getPos(lastIndex);
+      const lastSize =
+        sizes[phases[lastIndex].id] ?? { w: PHASE_NODE_WIDTH, h: 200 };
+      const x1 = lastPos.x + lastSize.w;
+      const y1 = lastPos.y + lastSize.h / 2;
       const x2 = ctaPos.x;
       const y2 = ctaPos.y + CTA_H / 2;
       list.push({
@@ -212,8 +344,19 @@ export function PhaseGraph({
       });
     }
 
+    detailPlacements.forEach((placement) => {
+      const x2 = placement.position.x;
+      const y2 = placement.position.y + 40;
+      list.push({
+        key: `${placement.phaseId}:${placement.fruitId}->detail`,
+        d: edgePath(placement.fromX, placement.fromY, x2, y2),
+        x2,
+        y2,
+      });
+    });
+
     return list;
-  }, [phases, getPos, sizes, ctaPos]);
+  }, [phases, getPos, sizes, ctaPos, detailPlacements]);
 
   const onDragPointerDown = useCallback(
     (phaseId: string, index: number, e: React.PointerEvent) => {
@@ -239,6 +382,32 @@ export function PhaseGraph({
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     },
     [getPos],
+  );
+
+  const onDetailDragPointerDown = useCallback(
+    (
+      phaseId: string,
+      fruitId: string,
+      origin: PhasePosition,
+      e: React.PointerEvent,
+    ) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('button, textarea, input')) return;
+      if (!target.closest('.fruit-detail-header, .fruit-detail-drag')) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      dragRef.current = {
+        id: detailDragId(phaseId, fruitId),
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: origin.x,
+        originY: origin.y,
+      };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    },
+    [],
   );
 
   const onDragPointerMove = useCallback((e: React.PointerEvent) => {
@@ -276,9 +445,19 @@ export function PhaseGraph({
       };
       // Keep live override until board persists the same position (avoids snap-back).
       setDragPos((prev) => ({ ...prev, [drag.id]: next }));
-      onPhasePositionChange(drag.id, next);
+
+      const detailTarget = parseDetailDragId(drag.id);
+      if (detailTarget && fruitDetail) {
+        fruitDetail.onPositionChange(
+          detailTarget.phaseId,
+          detailTarget.fruitId,
+          next,
+        );
+      } else {
+        onPhasePositionChange(drag.id, next);
+      }
     },
-    [onPhasePositionChange],
+    [onPhasePositionChange, fruitDetail],
   );
 
   const setNodeRef = useCallback((id: string, el: HTMLDivElement | null) => {
@@ -372,6 +551,57 @@ export function PhaseGraph({
           </button>
         </div>
       )}
+
+      {fruitDetail &&
+        detailPlacements.map((placement) => {
+          const nodeId = detailDragId(placement.phaseId, placement.fruitId);
+          return (
+            <div
+              key={nodeId}
+              ref={(el) => setNodeRef(nodeId, el)}
+              className="fruit-detail-node"
+              style={{
+                transform: `translate(${placement.position.x}px, ${placement.position.y}px)`,
+                width: FRUIT_DETAIL_WIDTH,
+              }}
+            >
+              <FruitDetailBox
+                fruit={placement.fruit}
+                elapsedMs={fruitDetail.detailElapsedMs[placement.fruitId]}
+                isDragging={!!dragPos[nodeId]}
+                onRegenerate={() =>
+                  fruitDetail.onRegenerate(
+                    placement.phaseId,
+                    placement.fruitId,
+                  )
+                }
+                onContinue={() =>
+                  fruitDetail.onContinue(placement.phaseId, placement.fruitId)
+                }
+                onClose={() =>
+                  fruitDetail.onClose(placement.phaseId, placement.fruitId)
+                }
+                onBodyCommit={(body) =>
+                  fruitDetail.onBodyCommit(
+                    placement.phaseId,
+                    placement.fruitId,
+                    body,
+                  )
+                }
+                onDragPointerDown={(event) =>
+                  onDetailDragPointerDown(
+                    placement.phaseId,
+                    placement.fruitId,
+                    placement.position,
+                    event,
+                  )
+                }
+                onDragPointerMove={onDragPointerMove}
+                onDragPointerUp={onDragPointerUp}
+              />
+            </div>
+          );
+        })}
     </div>
   );
 }

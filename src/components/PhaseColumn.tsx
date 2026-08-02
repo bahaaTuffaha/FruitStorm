@@ -22,6 +22,7 @@ interface PhaseColumnProps {
   onMoveFruit?: (fromPhaseId: string, fruitId: string, toPhaseId: string, targetIndex: number) => void;
   onFork?: () => void;
   onMoveToLastPhase?: (fruitId: string) => void;
+  onExpandFruitDetail?: (fruitId: string) => void;
   regeneratingFruitId?: string | null;
   onRetry?: () => void;
   onStop?: () => void;
@@ -47,15 +48,18 @@ export function PhaseColumn({
   onMoveFruit,
   onFork,
   onMoveToLastPhase,
+  onExpandFruitDetail,
   regeneratingFruitId,
   onRetry,
   onStop,
   elapsedMs,
   isAnyGenerating = false,
 }: PhaseColumnProps) {
-  const moreCount = phase.fruits.filter((f) => f.status === "more").length;
+  const moreCount = phase.fruits.filter(
+    (fruit) => fruit.status === "more",
+  ).length;
   const excludeCount = phase.fruits.filter(
-    (f) => f.status === "exclude",
+    (fruit) => fruit.status === "exclude",
   ).length;
 
   const isPending = phase.isPending;
@@ -180,6 +184,8 @@ export function PhaseColumn({
               <div
                 key={fruit.id}
                 className={`fruit-wrapper ${dragCls}`}
+                data-fruit-id={fruit.id}
+                data-phase-id={phase.id}
                 draggable={!!onReorderFruits}
                 onDragStart={(e) => {
                   if (onReorderFruits) {
@@ -260,6 +266,7 @@ export function PhaseColumn({
                   onRegenerate={onRegenerateFruit}
                   onDelete={onDeleteFruit}
                   onMoveToLastPhase={onMoveToLastPhase}
+                  onExpandDetail={onExpandFruitDetail}
                   isRegenerating={regeneratingFruitId === fruit.id}
                 />
               </div>

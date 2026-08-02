@@ -8,6 +8,7 @@ export {
   generateFruits,
   suggestNextFocuses,
   regenerateSingleFruit,
+  generateFruitDetail,
 } from './generation';
 
 export { generateFinalReport } from './reports';

@@ -45,10 +45,21 @@ export function PanZoom({ children, className = '', minZoom = 0.3, maxZoom = 3 }
     });
   }, [minZoom, maxZoom]);
 
-  // Wheel zoom centered on cursor
+  // Wheel zoom centered on cursor (skip when scrolling inside detail cards / textareas)
   const onWheel = useCallback(
     (e: React.WheelEvent) => {
       if (!containerRef.current) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          '.fruit-detail-box, .fruit-detail-body, .fruit-detail-textarea, textarea, input, .suggestions-drawer',
+        )
+      ) {
+        // Let the nested element scroll; do not zoom the canvas
+        return;
+      }
+
       e.preventDefault();
 
       const rect = containerRef.current.getBoundingClientRect();
@@ -78,7 +89,7 @@ export function PanZoom({ children, className = '', minZoom = 0.3, maxZoom = 3 }
     const target = e.target as HTMLElement;
     if (
       target.closest(
-        '.fruit, .fruit-wrapper, .phase-header, .phase-node, .phase-node-drag, .phase-node-cta, button, input, textarea',
+        '.fruit, .fruit-wrapper, .phase-header, .phase-node, .phase-node-drag, .phase-node-cta, .fruit-detail-box, .fruit-detail-header, .fruit-detail-drag, button, input, textarea',
       )
     ) {
       return;

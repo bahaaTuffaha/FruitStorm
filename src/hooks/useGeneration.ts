@@ -106,7 +106,7 @@ export function useGeneration({
 
     const tick = async () => {
       try {
-        const res = await fetch(`/api/generations/${jobId}`);
+        const res = await fetch(`/api/generations/${jobId}`, { credentials: 'include' });
         if (!res.ok) return;
 
         const data: unknown = await res.json();
@@ -116,12 +116,14 @@ export function useGeneration({
           clearPoller(phaseId);
           clearJobElapsed(phaseId);
           updatePhaseRef.current?.(phaseId, {
-            fruits: data.fruits.map((gf: GeneratedFruit, i: number) => ({
-              id: `${phaseId}-f-${i}`,
-              title: gf.title,
-              context: gf.context || '',
-              status: 'normal',
-            })),
+            fruits: data.fruits.map(
+              (generatedFruit: GeneratedFruit, index: number) => ({
+                id: `${phaseId}-f-${index}`,
+                title: generatedFruit.title,
+                context: generatedFruit.context || '',
+                status: 'normal',
+              }),
+            ),
             isPending: false,
             jobId: undefined,
             generationError: undefined,
@@ -143,7 +145,7 @@ export function useGeneration({
           const current = boardRef.current;
           onUpdateBoardRef.current({
             ...current,
-            phases: current.phases.filter((p) => p.id !== phaseId),
+            phases: current.phases.filter((phase) => phase.id !== phaseId),
           });
           setIsGeneratingRef.current?.(false);
         } else if (data.status === 'pending' && data.elapsedMs != null) {
@@ -169,7 +171,7 @@ export function useGeneration({
 
     const tick = async () => {
       try {
-        const res = await fetch(`/api/generations/${jobId}`);
+        const res = await fetch(`/api/generations/${jobId}`, { credentials: 'include' });
         if (!res.ok) return;
 
         const data: unknown = await res.json();
@@ -177,18 +179,20 @@ export function useGeneration({
 
         if (data.status === 'completed' && data.alternative) {
           clearFruitRegenPoller(fruitId);
-          const currentPhase = boardRef.current.phases.find(p => p.id === phaseId);
+          const currentPhase = boardRef.current.phases.find(
+            (phase) => phase.id === phaseId,
+          );
           if (currentPhase) {
             updatePhaseRef.current?.(phaseId, {
-              fruits: currentPhase.fruits.map((f) =>
-                f.id === fruitId
+              fruits: currentPhase.fruits.map((fruit) =>
+                fruit.id === fruitId
                   ? {
-                      ...f,
+                      ...fruit,
                       title: data.alternative!.title,
                       context: data.alternative!.context || '',
                       regenJobId: undefined,
                     }
-                  : f
+                  : fruit,
               ),
             });
           }
@@ -196,11 +200,15 @@ export function useGeneration({
           setRegeneratingFruitIdRef.current?.(null);
         } else if (data.status === 'failed') {
           clearFruitRegenPoller(fruitId);
-          const currentPhase = boardRef.current.phases.find(p => p.id === phaseId);
+          const currentPhase = boardRef.current.phases.find(
+            (phase) => phase.id === phaseId,
+          );
           if (currentPhase) {
             updatePhaseRef.current?.(phaseId, {
-              fruits: currentPhase.fruits.map((f) =>
-                f.id === fruitId ? { ...f, regenJobId: undefined } : f
+              fruits: currentPhase.fruits.map((fruit) =>
+                fruit.id === fruitId
+                  ? { ...fruit, regenJobId: undefined }
+                  : fruit,
               ),
             });
           }
@@ -219,8 +227,8 @@ export function useGeneration({
 
   const updatePhase = useCallback((phaseId: string, updates: Partial<Phase>) => {
     const current = boardRef.current;
-    const updatedPhases = current.phases.map(p => 
-      p.id === phaseId ? { ...p, ...updates } : p
+    const updatedPhases = current.phases.map((phase) =>
+      phase.id === phaseId ? { ...phase, ...updates } : phase,
     );
     onUpdateBoard({ ...current, phases: updatedPhases });
   }, [onUpdateBoard]);
@@ -251,6 +259,7 @@ export function useGeneration({
     try {
       const res = await fetch('/api/generations', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ llmConfig, params: jobParams }),
       });
@@ -350,10 +359,10 @@ export function useGeneration({
     const normal: string[] = [];
 
     board.phases.forEach((phase) => {
-      phase.fruits.forEach((f) => {
-        const label = `${f.title}${f.context ? ' — ' + f.context : ''}`;
-        if (f.status === 'more') more.push(label);
-        else if (f.status === 'exclude') exclude.push(label);
+      phase.fruits.forEach((fruit) => {
+        const label = `${fruit.title}${fruit.context ? ' — ' + fruit.context : ''}`;
+        if (fruit.status === 'more') more.push(label);
+        else if (fruit.status === 'exclude') exclude.push(label);
         else normal.push(label);
       });
     });
@@ -370,24 +379,25 @@ export function useGeneration({
   }, [board, onUpdateBoard, startPhaseGenerationJob]);
 
   const regenerateFruit = useCallback(async (phaseId: string, fruitId: string) => {
-    const phase = board.phases.find(p => p.id === phaseId);
+    const phase = board.phases.find((item) => item.id === phaseId);
     if (!phase) return;
 
-    const currentFruit = phase.fruits.find(f => f.id === fruitId);
+    const currentFruit = phase.fruits.find((item) => item.id === fruitId);
     if (!currentFruit) return;
 
     setRegeneratingFruitId(fruitId);
 
     const more = phase.fruits
-      .filter((f) => f.status === 'more')
-      .map((f) => f.title);
+      .filter((fruit) => fruit.status === 'more')
+      .map((fruit) => fruit.title);
     const exclude = phase.fruits
-      .filter((f) => f.status === 'exclude')
-      .map((f) => f.title);
+      .filter((fruit) => fruit.status === 'exclude')
+      .map((fruit) => fruit.title);
 
     try {
       const res = await fetch('/api/generations', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           llmConfig,
@@ -409,12 +419,14 @@ export function useGeneration({
 
       // Persist regen job on the fruit so refresh can recover
       const current = boardRef.current;
-      const updatedPhases = current.phases.map((p) => {
-        if (p.id !== phaseId) return p;
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id !== phaseId) return phase;
         return {
-          ...p,
-          fruits: p.fruits.map((f) =>
-            f.id === fruitId ? { ...f, regenJobId: body.jobId } : f
+          ...phase,
+          fruits: phase.fruits.map((fruit) =>
+            fruit.id === fruitId
+              ? { ...fruit, regenJobId: body.jobId }
+              : fruit,
           ),
         };
       });
@@ -425,12 +437,14 @@ export function useGeneration({
       console.error('Regenerate failed', e);
       setRegeneratingFruitId(null);
       const current = boardRef.current;
-      const updatedPhases = current.phases.map((p) => {
-        if (p.id !== phaseId) return p;
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id !== phaseId) return phase;
         return {
-          ...p,
-          fruits: p.fruits.map((f) =>
-            f.id === fruitId ? { ...f, regenJobId: undefined } : f
+          ...phase,
+          fruits: phase.fruits.map((fruit) =>
+            fruit.id === fruitId
+              ? { ...fruit, regenJobId: undefined }
+              : fruit,
           ),
         };
       });
@@ -439,7 +453,7 @@ export function useGeneration({
   }, [board, llmConfig, onUpdateBoard]);
 
   const retryGeneration = useCallback(async (phaseId: string, count?: number) => {
-    const phaseIndex = board.phases.findIndex(p => p.id === phaseId);
+    const phaseIndex = board.phases.findIndex((phase) => phase.id === phaseId);
     if (phaseIndex === -1) return;
 
     const isInitial = phaseIndex === 0 && board.phases.length === 1;
@@ -460,11 +474,11 @@ export function useGeneration({
     const exclude: string[] = [];
     const normal: string[] = [];
 
-    board.phases.slice(0, phaseIndex).forEach((p) => {
-      p.fruits.forEach((f) => {
-        const label = `${f.title}${f.context ? ' — ' + f.context : ''}`;
-        if (f.status === 'more') more.push(label);
-        else if (f.status === 'exclude') exclude.push(label);
+    board.phases.slice(0, phaseIndex).forEach((phase) => {
+      phase.fruits.forEach((fruit) => {
+        const label = `${fruit.title}${fruit.context ? ' — ' + fruit.context : ''}`;
+        if (fruit.status === 'more') more.push(label);
+        else if (fruit.status === 'exclude') exclude.push(label);
         else normal.push(label);
       });
     });
@@ -493,7 +507,7 @@ export function useGeneration({
   }, [board, updatePhase, startPhaseGenerationJob]);
 
   const stopGeneration = useCallback(async (phaseId: string) => {
-    const phase = boardRef.current.phases.find((p) => p.id === phaseId);
+    const phase = boardRef.current.phases.find((phase) => phase.id === phaseId);
     if (!phase?.jobId) return;
 
     const jobId = phase.jobId;
@@ -501,7 +515,7 @@ export function useGeneration({
     clearJobElapsed(phaseId);
 
     try {
-      await fetch(`/api/generations/${jobId}`, { method: 'DELETE' });
+      await fetch(`/api/generations/${jobId}`, { method: 'DELETE', credentials: 'include' });
     } catch {
       /* best effort — local cleanup still runs */
     }
@@ -509,7 +523,7 @@ export function useGeneration({
     const current = boardRef.current;
     onUpdateBoardRef.current({
       ...current,
-      phases: current.phases.filter((p) => p.id !== phaseId),
+      phases: current.phases.filter((phase) => phase.id !== phaseId),
     });
     setIsGenerating(false);
   }, []);

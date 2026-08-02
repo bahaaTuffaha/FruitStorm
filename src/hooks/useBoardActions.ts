@@ -1,79 +1,96 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Board, Fruit, FruitStatus, PhasePosition } from "../types";
 import { fruitDisplayTitle } from "../lib/fruit";
 
+export type BoardUpdateOptions = { immediate?: boolean };
+
 interface UseBoardActionsProps {
   board: Board;
-  onUpdateBoard: (updated: Board) => void;
+  onUpdateBoard: (updated: Board, options?: BoardUpdateOptions) => void;
   onForkPhase?: (phaseIndex: number) => void;
 }
 
+/**
+ * Board mutations always apply on top of the latest board snapshot (ref),
+ * so rapid deletes/status clicks never re-apply a stale phases array.
+ */
 export function useBoardActions({
   board,
   onUpdateBoard,
   onForkPhase,
 }: UseBoardActionsProps) {
+  const boardRef = useRef(board);
+  useEffect(() => {
+    boardRef.current = board;
+  }, [board]);
+
+  const commit = useCallback(
+    (next: Board, options?: BoardUpdateOptions) => {
+      boardRef.current = next;
+      onUpdateBoard(next, options);
+    },
+    [onUpdateBoard],
+  );
+
   const updateFruitStatus = useCallback(
     (phaseId: string, fruitId: string, status: FruitStatus) => {
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id !== phaseId) return p;
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id !== phaseId) return phase;
         return {
-          ...p,
-          fruits: p.fruits.map((f) => {
-            if (f.id !== fruitId) return f;
-            const normalized: Fruit = {
-              ...f,
-              title: fruitDisplayTitle(f, 'Idea'),
-              context: f.context || "",
+          ...phase,
+          fruits: phase.fruits.map((fruit) => {
+            if (fruit.id !== fruitId) return fruit;
+            return {
+              ...fruit,
+              title: fruitDisplayTitle(fruit, "Idea"),
+              context: fruit.context || "",
               status,
             };
-            return normalized;
           }),
         };
       });
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const updateFruit = useCallback(
-    (
-      phaseId: string,
-      fruitId: string,
-      title: string,
-      context: string,
-    ) => {
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id !== phaseId) return p;
+    (phaseId: string, fruitId: string, title: string, context: string) => {
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id !== phaseId) return phase;
         return {
-          ...p,
-          fruits: p.fruits.map((f) =>
-            f.id === fruitId ? { ...f, title, context } : f,
+          ...phase,
+          fruits: phase.fruits.map((fruit) =>
+            fruit.id === fruitId ? { ...fruit, title, context } : fruit,
           ),
         };
       });
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const deleteFruit = useCallback(
     (phaseId: string, fruitId: string) => {
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id !== phaseId) return p;
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id !== phaseId) return phase;
         return {
-          ...p,
-          fruits: p.fruits.filter((f) => f.id !== fruitId),
+          ...phase,
+          fruits: phase.fruits.filter((fruit) => fruit.id !== fruitId),
         };
       });
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases }, { immediate: true });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const addFruit = useCallback(
     (phaseId: string) => {
-      const phase = board.phases.find((p) => p.id === phaseId);
+      const current = boardRef.current;
+      const phase = current.phases.find((item) => item.id === phaseId);
       if (!phase) return;
 
       const newFruit: Fruit = {
@@ -83,50 +100,55 @@ export function useBoardActions({
         status: "normal" as const,
       };
 
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id !== phaseId) return p;
-        return { ...p, fruits: [...p.fruits, newFruit] };
+      const updatedPhases = current.phases.map((item) => {
+        if (item.id !== phaseId) return item;
+        return { ...item, fruits: [...item.fruits, newFruit] };
       });
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases }, { immediate: true });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const reorderFruits = useCallback(
     (phaseId: string, newFruits: Fruit[]) => {
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id !== phaseId) return p;
-        return { ...p, fruits: newFruits };
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id !== phaseId) return phase;
+        return { ...phase, fruits: newFruits };
       });
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases }, { immediate: true });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const moveFruitToLastPhase = useCallback(
     (phaseId: string, fruitId: string) => {
-      if (board.phases.length === 0) return;
-      const lastPhase = board.phases[board.phases.length - 1];
+      const current = boardRef.current;
+      if (current.phases.length === 0) return;
+      const lastPhase = current.phases[current.phases.length - 1];
       if (lastPhase.id === phaseId) return;
 
-      const fromPhase = board.phases.find((p) => p.id === phaseId);
+      const fromPhase = current.phases.find((phase) => phase.id === phaseId);
       if (!fromPhase) return;
 
-      const fruit = fromPhase.fruits.find((f) => f.id === fruitId);
+      const fruit = fromPhase.fruits.find((item) => item.id === fruitId);
       if (!fruit) return;
 
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id === phaseId) {
-          return { ...p, fruits: p.fruits.filter((f) => f.id !== fruitId) };
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id === phaseId) {
+          return {
+            ...phase,
+            fruits: phase.fruits.filter((item) => item.id !== fruitId),
+          };
         }
-        if (p.id === lastPhase.id) {
-          return { ...p, fruits: [...p.fruits, fruit] };
+        if (phase.id === lastPhase.id) {
+          return { ...phase, fruits: [...phase.fruits, fruit] };
         }
-        return p;
+        return phase;
       });
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases }, { immediate: true });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const moveFruit = useCallback(
@@ -134,27 +156,31 @@ export function useBoardActions({
       fromPhaseId: string,
       fruitId: string,
       toPhaseId: string,
-      targetIndex?: number
+      targetIndex?: number,
     ) => {
       if (fromPhaseId === toPhaseId) return;
+      const current = boardRef.current;
 
-      const fromPhase = board.phases.find((p) => p.id === fromPhaseId);
-      const toPhase = board.phases.find((p) => p.id === toPhaseId);
+      const fromPhase = current.phases.find((phase) => phase.id === fromPhaseId);
+      const toPhase = current.phases.find((phase) => phase.id === toPhaseId);
       if (!fromPhase || !toPhase) return;
 
-      const fruit = fromPhase.fruits.find((f) => f.id === fruitId);
+      const fruit = fromPhase.fruits.find((item) => item.id === fruitId);
       if (!fruit) return;
 
-      // Remove from source
-      const updatedPhases = board.phases.map((p) => {
-        if (p.id === fromPhaseId) {
-          return { ...p, fruits: p.fruits.filter((f) => f.id !== fruitId) };
+      const updatedPhases = current.phases.map((phase) => {
+        if (phase.id === fromPhaseId) {
+          return {
+            ...phase,
+            fruits: phase.fruits.filter((item) => item.id !== fruitId),
+          };
         }
-        return p;
+        return phase;
       });
 
-      // Find the (possibly updated) target and insert
-      const targetIdx = updatedPhases.findIndex((p) => p.id === toPhaseId);
+      const targetIdx = updatedPhases.findIndex(
+        (phase) => phase.id === toPhaseId,
+      );
       if (targetIdx === -1) return;
 
       const targetFruits = [...updatedPhases[targetIdx].fruits];
@@ -163,34 +189,36 @@ export function useBoardActions({
       if (insertAt > targetFruits.length) insertAt = targetFruits.length;
 
       targetFruits.splice(insertAt, 0, fruit);
-
       updatedPhases[targetIdx] = {
         ...updatedPhases[targetIdx],
         fruits: targetFruits,
       };
 
-      onUpdateBoard({ ...board, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases }, { immediate: true });
     },
-    [board, onUpdateBoard]
+    [commit],
   );
 
   const clearPhases = useCallback(() => {
-    onUpdateBoard({ ...board, phases: [] });
-  }, [board, onUpdateBoard]);
+    const current = boardRef.current;
+    commit({ ...current, phases: [] }, { immediate: true });
+  }, [commit]);
 
   const deletePhase = useCallback(
     (index: number) => {
-      const newPhases = board.phases.filter((_, i) => i !== index);
-      onUpdateBoard({ ...board, phases: newPhases });
+      const current = boardRef.current;
+      const newPhases = current.phases.filter((_, phaseIndex) => phaseIndex !== index);
+      commit({ ...current, phases: newPhases }, { immediate: true });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const updateObjective = useCallback(
     (newObjective: string) => {
-      onUpdateBoard({ ...board, objective: newObjective });
+      const current = boardRef.current;
+      commit({ ...current, objective: newObjective });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   const forkPhase = useCallback(
@@ -202,13 +230,13 @@ export function useBoardActions({
 
   const updatePhasePosition = useCallback(
     (phaseId: string, position: PhasePosition) => {
-      const current = board;
-      const updatedPhases = current.phases.map((p) =>
-        p.id === phaseId ? { ...p, position } : p,
+      const current = boardRef.current;
+      const updatedPhases = current.phases.map((phase) =>
+        phase.id === phaseId ? { ...phase, position } : phase,
       );
-      onUpdateBoard({ ...current, phases: updatedPhases });
+      commit({ ...current, phases: updatedPhases });
     },
-    [board, onUpdateBoard],
+    [commit],
   );
 
   return {

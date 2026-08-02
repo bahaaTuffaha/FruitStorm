@@ -28,19 +28,20 @@ export function migrateLegacyFruit(raw: LegacyStoredFruit): Fruit {
 }
 
 export function normalizePhaseFruits(phase: Phase): Phase {
-  const needsMigration = phase.fruits.some(
-    (f) => !f.title && 'text' in f && !!(f as LegacyStoredFruit).text
-  );
+  const needsMigration = phase.fruits.some((fruit) => {
+    const legacy = fruit as LegacyStoredFruit;
+    return !fruit.title && 'text' in fruit && !!legacy.text;
+  });
   if (!needsMigration) return phase;
 
   return {
     ...phase,
-    fruits: phase.fruits.map((f) => {
-      const legacy = f as LegacyStoredFruit;
+    fruits: phase.fruits.map((fruit) => {
+      const legacy = fruit as LegacyStoredFruit;
       if (!legacy.title && legacy.text) {
         return migrateLegacyFruit(legacy);
       }
-      return f;
+      return fruit;
     }),
   };
 }

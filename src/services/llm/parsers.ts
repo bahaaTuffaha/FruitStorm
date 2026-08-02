@@ -31,7 +31,7 @@ export function fallbackParse(text: string, desiredCount: number): string[] {
     try {
       const arr = JSON.parse(arrMatch[0]);
       if (Array.isArray(arr)) {
-        return arr.map((x) => String(x).trim()).filter(Boolean).slice(0, desiredCount);
+        return arr.map((item) => String(item).trim()).filter(Boolean).slice(0, desiredCount);
       }
     } catch {
       /* ignore */
@@ -45,7 +45,7 @@ export function fallbackParse(text: string, desiredCount: number): string[] {
       const inner = '[' + fruitsMatch[1] + ']';
       const arr = JSON.parse(inner);
       if (Array.isArray(arr)) {
-        return arr.map((x) => String(x).trim()).filter(Boolean).slice(0, desiredCount);
+        return arr.map((item) => String(item).trim()).filter(Boolean).slice(0, desiredCount);
       }
     } catch {}
   }
@@ -53,8 +53,8 @@ export function fallbackParse(text: string, desiredCount: number): string[] {
   // 3. Last resort: split on newlines / bullets / commas and clean quotes
   const parts = cleaned
     .split(/\n|;|,|\•|\-|\r/)
-    .map((s) => s.replace(/^["'\s\-\•\*\d+\.\s]+|["'\s]+$/g, '').trim())
-    .filter((s) => s.length > 1 && s.length < 60)
+    .map((line) => line.replace(/^["'\s\-\•\*\d+\.\s]+|["'\s]+$/g, '').trim())
+    .filter((line) => line.length > 1 && line.length < 60)
     .slice(0, desiredCount);
 
   return parts.length > 0 ? parts : ['Idea generation failed - try again'];

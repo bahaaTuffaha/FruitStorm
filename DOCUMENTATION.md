@@ -4,26 +4,47 @@ An AI-assisted brainstorming tool built with Vite + React + TypeScript.
 
 ## What it is
 
-Fruitstorm helps you brainstorm by turning a topic into iterative "phases" of short ideas called **fruits**.
+Fruitstorm helps you brainstorm by turning a topic into short ideas called **fruits**, with two board modes:
+
+### Guided phases (classic)
 
 - You start with a goal.
-- The LLM generates branches of 10 fruits (concise ideas with title + context line).
+- The LLM generates branches of fruits (concise ideas with title + context line).
 - You mark fruits as **more**, **exclude**, or **normal**.
 - Each new phase uses your selections to narrow and refine the ideas.
 - Eventually you can **Finalize** to get a full structured report.
 
+### Open explore
+
+- Same fruit cards and mark actions (**more** / **normal** / **exclude**), but marks are **personal notes only** — they do not steer generation.
+- Ideas appear in a **responsive grid**.
+- **Generate more** always requests **new unique** ideas (existing titles are sent as a do-not-repeat list).
+
 It supports both local LLMs (Ollama, LM Studio, etc.) and remote OpenAI-compatible providers.
+
+## Accounts & storage
+
+- Data is stored in a **SQLite database** on the server (`DATA_DIR`, default `./data/fruitstorm.db`).
+- Users sign in with username/password. Sessions use an **HttpOnly cookie**.
+- Roles: **admin** and **user**. Admins can create, update, demote/promote, and delete users.
+- Each account has its own boards and LLM settings.
+- **First-time setup** (Open WebUI pattern): if the DB has no users, the UI requires creating the **first admin** (username + strong password + confirm). Nothing is pre-seeded with default credentials.
+- **Optional headless admin**: set **both** `ADMIN_USERNAME` and `ADMIN_PASSWORD` (password ≥ 8). If either is missing, setup stays in the UI.
 
 ## Key Features
 
+- **Accounts** – Login, per-user boards, admin user management.
+- **Board modes** – Guided phases or Open explore when creating a board.
 - **Multiple Boards** – Create and switch between different brainstorming sessions.
 - **Zoomable Canvas** – Pan and zoom the entire set of phases (mouse wheel + drag).
 - **Fruits** – Each idea has a short **title** + one line of **context**.
 - **Fruit Actions**:
-  - `+` → Mark as "more" (LLM should expand on it)
+  - `+` → Mark as "more" (LLM should expand on it in Guided phases)
   - `○` → Normal / keep
-  - `×` → Exclude (LLM should avoid similar ideas)
-  - Circular arrow → Regenerate an alternative for that fruit
+  - `×` → Exclude (LLM should avoid similar ideas in Guided phases)
+  - `⧉` → Open a **deep-dive detail card** (Guided phases; branched, draggable)
+  - Circular arrow → Regenerate an alternative for that fruit (Guided phases)
+- **Fruit deep-dive card** – Connected on the canvas from the parent fruit; **Regenerate** rewrites the expansion; **Continue generating** appends more text; **Delete** removes the deep-dive (text and card) from the fruit. Body is editable (saves on blur). Guided phases only.
 - **Drag & Drop** – Reorder fruits within a phase. Visual drop indicators appear while dragging.
 - **Next Phase** – Generate the next branch informed by all your previous selections.
 - **Expand Branch** – Add more fruits to the current (latest) phase.
@@ -35,9 +56,7 @@ It supports both local LLMs (Ollama, LM Studio, etc.) and remote OpenAI-compatib
   - Regenerate button
 - **Loading States** – Clear spinners and "Generating..." states while waiting for the LLM, including per-phase indicators when expanding.
 - **Error Handling** – Friendly messages for connection issues, context length limits, bad models, rate limits, etc. + per-phase Retry button.
-- **Manual Theme** – Toggle between light and dark mode (persisted).
 - **LLM Settings** – Configure any OpenAI-compatible endpoint (local or remote) with presets.
-- **Import / Export** – Save or load boards as JSON.
 
 ## How to Run
 
@@ -108,22 +127,23 @@ Run with a single command: `npm run dev` starts both the Vite frontend and the E
 
 ## Data Storage
 
-- All boards, phases, fruit titles/context/status, focuses, and objectives are persisted in your browser's `localStorage`.
-- Background job state (`jobId` / `expandJobId` / `regenJobId`) is also stored on the relevant phases/fruits so the UI can resume after a refresh.
-- The companion server keeps jobs only in memory. If the server restarts, in-progress generations are lost (you can retry).
-
-No user accounts or remote storage.
+- **Users, boards, and LLM settings** live in SQLite (`DATA_DIR/fruitstorm.db`).
+- Board payloads (phases, fruits, focuses, objective, mode, positions) are stored as JSON per board, scoped to the owning user.
+- Background generation jobs remain **in-memory** on the server process. If the process restarts, in-flight jobs are lost (retry from the UI). Pending `jobId` fields on boards may still be present after reload until cleaned up by a new generation.
+- Mount a volume on `DATA_DIR` in Docker so accounts/boards survive container rebuilds.
 
 ## Architecture Notes
 
-- **Background job server** (`server/index.ts`) — small Express server (started via `tsx watch`). All long-running work (phase generation, expand, fruit alternatives) is handed off here via `POST /api/generations`. Returns immediately with a `jobId`; frontend polls for `completed` / `failed`.
+- **SQLite + auth** (`server/db.ts`, `server/routes/*`) — users/sessions/boards; session cookie; admin user CRUD.
+- **Background job server** (`server/index.ts`) — Express API. Long-running work (phase generation, expand, fruit alternatives) via `POST /api/generations` (auth required). Returns immediately with a `jobId`; frontend polls for `completed` / `failed`.
 - **Resume on reload** — pending jobs are tracked on `Phase` (`jobId`, `expandJobId`) and `Fruit` (`regenJobId`). On mount the UI automatically restarts polling.
 - **`src/services/llm/`** (split modules) — `client.ts`, `generation.ts`, `reports.ts`, `prompts.ts`, `parsers.ts`, `errors.ts`, `tokens.ts`, `connection.ts`. Shared between browser (settings tests, final report) and server.
 - **`src/hooks/useGeneration.ts`** — central hook for phase generation jobs, fruit regeneration, polling, and resume logic.
+- **`src/hooks/useFruitDetail.ts`** — fruit deep-dive expand / regenerate / continue jobs + polling (reuses `/api/generations` with `task: 'fruit-detail'`).
+- **`FruitDetailBox`** — draggable detail card UI; placement integrated in `PhaseGraph` (guided phases only).
 - Expand uses dedicated polling + `expandJobId` (in `BoardView`) so it also survives refresh.
 - **`src/hooks/useBoardActions.ts`** — extracted mutations (update status, reorder, move, fork, etc.).
 - **Drag & drop** — visual drop targets (before/after indicators) while holding a fruit.
-- **Theme** — manual light/dark toggle (no `prefers-color-scheme`); persisted via class + localStorage.
 - Emphasis on clean, minimal code, refs to avoid stale closures in pollers, and reliable async state management.
 
 ## Tips
@@ -143,10 +163,8 @@ No user accounts or remote storage.
 
 ---
 
-### Theme
-Manual light/dark toggle (header button) using CSS custom properties. A cohesive modern palette is applied for both modes.
-
 ### Development
+
 - `npm install && npm run dev` — starts everything (Vite + Express background server via concurrently + proxy to `/api`).
 - Separate scripts: `npm run dev:fe` and `npm run dev:be`.
 - Vite proxies `/api` requests to the companion server on port 3456.

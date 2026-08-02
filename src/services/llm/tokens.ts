@@ -13,11 +13,11 @@ export function estimateContextTokens(board: Board): number {
     parts.push(`ADDITIONAL FOCUSES: ${board.focuses.join(' | ')}`);
   }
 
-  board.phases.forEach((phase, idx) => {
-    parts.push(`--- PHASE ${idx + 1} ---`);
-    phase.fruits.forEach(f => {
-      const label = `${f.title}${f.context ? ' — ' + f.context : ''}`;
-      parts.push(`[${f.status.toUpperCase()}] ${label}`);
+  board.phases.forEach((phase, phaseIndex) => {
+    parts.push(`--- PHASE ${phaseIndex + 1} ---`);
+    phase.fruits.forEach((fruit) => {
+      const label = `${fruit.title}${fruit.context ? ' — ' + fruit.context : ''}`;
+      parts.push(`[${fruit.status.toUpperCase()}] ${label}`);
     });
   });
 

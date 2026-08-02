@@ -1,22 +1,41 @@
 export type FruitStatus = 'normal' | 'more' | 'exclude';
 
+/** Canvas position for node-style layout (content coordinates). */
+export interface PhasePosition {
+  x: number;
+  y: number;
+}
+
+/** How fruit-detail generation should behave. */
+export type FruitDetailMode = 'expand' | 'regenerate' | 'continue';
+
+/** Longer write-up branched from a fruit (draggable detail card). */
+export interface FruitExpansion {
+  /** Detailed body text (multiple paragraphs). */
+  body: string;
+  /** Canvas position of the detail card (content coordinates). */
+  position?: PhasePosition;
+  jobId?: string;
+  isPending?: boolean;
+  /** Which detail job is running (needed to merge continue results after reload). */
+  pendingMode?: FruitDetailMode;
+  generationError?: string;
+  generationDurationMs?: number;
+}
+
 export interface Fruit {
   id: string;
   title: string;      // Short, 3-6 word idea title
   context: string;    // One line of additional context / description
   status: FruitStatus;
   regenJobId?: string; // background job for alternative generation
+  /** Optional deep-dive card branched from this fruit. */
+  expansion?: FruitExpansion;
 }
 
 export interface GeneratedFruit {
   title: string;
   context: string;
-}
-
-/** Canvas position for node-style phase layout (content coordinates). */
-export interface PhasePosition {
-  x: number;
-  y: number;
 }
 
 export interface Phase {
@@ -37,6 +56,13 @@ export const PHASE_NODE_WIDTH = 300;
 export const PHASE_NODE_GAP = 88;
 export const PHASE_NODE_DEFAULT_Y = 24;
 
+/**
+ * Board brainstorm mode:
+ * - `phases` — guided funnel; more/exclude steer the next phase (classic Fruitstorm).
+ * - `explore` — open idea pool; generate unique ideas only; marks are personal notes.
+ */
+export type BoardMode = 'phases' | 'explore';
+
 export interface Board {
   id: string;
   title: string;
@@ -44,6 +70,18 @@ export interface Board {
   focuses: string[]; // persistent additional focuses / instructions (shown under objective)
   phases: Phase[];
   createdAt: number;
+  /** Defaults to `phases` for boards created before modes existed. */
+  mode?: BoardMode;
+}
+
+export type UserRole = 'admin' | 'user';
+
+export interface UserPublic {
+  id: string;
+  username: string;
+  role: UserRole;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface LLMConfig {
@@ -79,7 +117,7 @@ export const FRUIT_STATUSES: FruitStatus[] = ['normal', 'more', 'exclude'];
 // --- Background generation API (shared by frontend + server) ---
 
 export type GenerationJobStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
-export type GenerationTask = 'phase' | 'fruit-alternative';
+export type GenerationTask = 'phase' | 'fruit-alternative' | 'fruit-detail';
 
 export interface PhaseGenerationParams {
   goal: string;
@@ -89,6 +127,10 @@ export interface PhaseGenerationParams {
   extraGuidance?: string;
   focuses?: string[];
   count?: number;
+  /** When `explore`, ignore preference steering and force unique ideas. */
+  mode?: BoardMode;
+  /** Titles already on the board (explore mode dedupe). */
+  existingTitles?: string[];
 }
 
 export interface FruitAlternativeParams {
@@ -100,6 +142,15 @@ export interface FruitAlternativeParams {
   exclude?: string[];
 }
 
+export interface FruitDetailParams {
+  goal: string;
+  focuses?: string[];
+  fruit: { title: string; context: string };
+  /** Prior detail body (used for continue / regenerate context). */
+  existingBody?: string;
+  detailMode: FruitDetailMode;
+}
+
 export interface GenerationJob {
   id: string;
   status: GenerationJobStatus;
@@ -108,8 +159,14 @@ export interface GenerationJob {
   elapsedMs?: number; // present on GET while status is pending
   fruits?: GeneratedFruit[];
   alternative?: GeneratedFruit;
+  /** Long-form fruit expansion text. */
+  detail?: string;
   error?: string;
 }
+
+/** Default size of a fruit detail card on the canvas. */
+export const FRUIT_DETAIL_WIDTH = 440;
+export const FRUIT_DETAIL_GAP = 56;
 
 export interface CreateGenerationResponse {
   jobId: string;

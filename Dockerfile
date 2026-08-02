@@ -16,7 +16,8 @@ WORKDIR /app
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
-    PORT=3456
+    PORT=3456 \
+    DATA_DIR=/app/data
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
@@ -28,7 +29,7 @@ COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY --from=build /app/tsconfig.app.json ./tsconfig.app.json
 COPY --from=build /app/tsconfig.node.json ./tsconfig.node.json
 
-RUN chown -R node:node /app
+RUN mkdir -p /app/data && chown -R node:node /app
 USER node
 
 EXPOSE 3456

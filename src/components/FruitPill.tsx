@@ -10,6 +10,8 @@ interface FruitPillProps {
   onRegenerate?: (id: string) => void;
   onDelete?: (id: string) => void;
   onMoveToLastPhase?: (id: string) => void;
+  /** Open / generate a deep-dive detail card branched from this fruit. */
+  onExpandDetail?: (id: string) => void;
   isRegenerating?: boolean;
 }
 
@@ -20,6 +22,7 @@ export function FruitPill({
   onRegenerate, 
   onDelete,
   onMoveToLastPhase,
+  onExpandDetail,
   isRegenerating = false
 }: FruitPillProps) {
   const [isEditing, setIsEditing] = useState(false);
@@ -120,6 +123,16 @@ export function FruitPill({
           <div className="fruit-actions" onClick={e => e.stopPropagation()}>
             {onUpdateFruit && (
               <button onClick={() => setIsEditing(true)} title="Edit fruit" className="fruit-action-btn">✎</button>
+            )}
+            {onExpandDetail && (
+              <button
+                type="button"
+                onClick={() => onExpandDetail(fruit.id)}
+                title="Expand idea into a detail card"
+                className={`fruit-action-btn${fruit.expansion ? ' is-active' : ''}`}
+              >
+                ⧉
+              </button>
             )}
             {onRegenerate && (
               <button onClick={() => onRegenerate(fruit.id)} title="Regenerate alternative" className="fruit-action-btn">⟳</button>

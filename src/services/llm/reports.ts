@@ -25,10 +25,10 @@ function buildCondensedReportContext(board: Board): string {
   const allExclude = new Set<string>();
 
   board.phases.forEach((phase) => {
-    phase.fruits.forEach((f) => {
-      const label = formatFruitLine(f.title, f.context);
-      if (f.status === 'more') allMore.add(label);
-      if (f.status === 'exclude') allExclude.add(label);
+    phase.fruits.forEach((fruit) => {
+      const label = formatFruitLine(fruit.title, fruit.context);
+      if (fruit.status === 'more') allMore.add(label);
+      if (fruit.status === 'exclude') allExclude.add(label);
     });
   });
 
@@ -42,10 +42,10 @@ function buildCondensedReportContext(board: Board): string {
   const lastPhase = board.phases[phaseCount - 1];
   if (lastPhase) {
     lines.push(`\n--- LATEST PHASE (${phaseCount}) — primary input ---`);
-    lastPhase.fruits.forEach((f) => {
+    lastPhase.fruits.forEach((fruit) => {
       const prefix =
-        f.status === 'more' ? '[MORE] ' : f.status === 'exclude' ? '[EXCLUDE] ' : '[NORMAL] ';
-      lines.push(formatFruitLine(f.title, f.context, prefix));
+        fruit.status === 'more' ? '[MORE] ' : fruit.status === 'exclude' ? '[EXCLUDE] ' : '[NORMAL] ';
+      lines.push(formatFruitLine(fruit.title, fruit.context, prefix));
     });
   }
 
@@ -74,10 +74,10 @@ function buildFinalReportContext(board: Board): string {
     const priorExclude: string[] = [];
 
     board.phases.slice(0, lastPhaseIndex).forEach((phase, idx) => {
-      phase.fruits.forEach((f) => {
-        const label = formatFruitLine(f.title, f.context, `P${idx + 1}: `);
-        if (f.status === 'more') priorMore.push(label);
-        if (f.status === 'exclude') priorExclude.push(label);
+      phase.fruits.forEach((fruit) => {
+        const label = formatFruitLine(fruit.title, fruit.context, `P${idx + 1}: `);
+        if (fruit.status === 'more') priorMore.push(label);
+        if (fruit.status === 'exclude') priorExclude.push(label);
       });
     });
 
@@ -97,14 +97,14 @@ function buildFinalReportContext(board: Board): string {
     lines.push(`--- FINAL PHASE (Phase ${lastPhaseIndex + 1}) — primary input ---\n`);
 
     const more = lastPhase.fruits
-      .filter((f) => f.status === 'more')
-      .map((f) => formatFruitLine(f.title, f.context, '[MORE] '));
+      .filter((fruit) => fruit.status === 'more')
+      .map((fruit) => formatFruitLine(fruit.title, fruit.context, '[MORE] '));
     const exclude = lastPhase.fruits
-      .filter((f) => f.status === 'exclude')
-      .map((f) => formatFruitLine(f.title, f.context, '[EXCLUDE] '));
+      .filter((fruit) => fruit.status === 'exclude')
+      .map((fruit) => formatFruitLine(fruit.title, fruit.context, '[EXCLUDE] '));
     const normal = lastPhase.fruits
-      .filter((f) => f.status === 'normal')
-      .map((f) => formatFruitLine(f.title, f.context, '[NORMAL] '));
+      .filter((fruit) => fruit.status === 'normal')
+      .map((fruit) => formatFruitLine(fruit.title, fruit.context, '[NORMAL] '));
 
     if (more.length) {
       lines.push(`SELECTED TO INCLUDE / DEVELOP (more) — lead with these:\n${more.join('\n')}`);
