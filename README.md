@@ -137,6 +137,7 @@ Open **http://localhost:3456** and sign in.
 | `DATA_DIR`       | `/app/data`  | SQLite DB directory (compose mounts a volume here)   |
 | `ADMIN_USERNAME` | _(unset)_    | Optional headless admin — only with `ADMIN_PASSWORD` |
 | `ADMIN_PASSWORD` | _(unset)_    | Optional headless admin — min 8 chars; no defaults   |
+| `COOKIE_SECURE`  | `false`      | Set `true` only behind HTTPS; leave off for `http://LAN-IP` |
 
 **Local LLMs (Ollama / LM Studio) from Docker:** generation jobs run **inside the container**. Prefer `http://host.docker.internal:1234/v1` (compose includes `host-gateway`). The browser “Test connection” may still fail with that hostname — try a real phase generate, or use a LAN IP both browser and container can reach.
 
