@@ -10,6 +10,9 @@ services:
       HOST: 0.0.0.0
       PORT: 3456
       DATA_DIR: /app/data
+      # Session cookie: leave unset/false for http://LAN-IP (default).
+      # Set true only when the UI is served over HTTPS.
+      # COOKIE_SECURE: "true"
       # Optional headless first admin — only if BOTH are set (no defaults).
       # Otherwise open the UI and create the admin on first visit.
       # ADMIN_USERNAME: your-admin
